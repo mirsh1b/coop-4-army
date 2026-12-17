@@ -9,7 +9,8 @@ import {View,type Avatar} from './render.ts'
 import type {Remote} from './render.ts'
 import {apply,autoCrew,candidates,cur,formation,free,initial,tick,under,availableSlots,type Action,type State} from './sim.ts'
 import {blocked,clamp,spawn,pt} from './map.ts'
-import {btn,key,menu,mapDraw} from './design.ts'
+import {Room,guestName,validAvatar,type NetMode,type Packet} from './net.ts'
+import {btn,esc,key,menu,mapDraw} from './design.ts'
 import {byId,hud,screen,initHud,updateHud,notice,nearest} from './hud.ts'
 import {commandPanel,dossier,journal,phase,promotion,sheet} from './panels.ts'
 import {conversation,lines} from './talk.ts'
@@ -30,15 +31,17 @@ let game:ReturnType<typeof minigame>|undefined
 const keys=new Set<string>()
 let sensitivity=+(localStorage.getItem('404-mouse')||100)
 view.quality=+(localStorage.getItem('404-scale')||1);view.resize()
-const saveKey='unit404-1'
-function readSave(){
+const solo='unit404-1',multi='unit404-team-1'
+let room:Room|undefined,netType:NetMode='online',chat:string[]=[],pending='',netLast=0,netFull=0
+let hasLAN=false
+function readSave(saveKey=solo){
  try{
   const v=JSON.parse(localStorage.getItem(saveKey)||'null')
   if(v?.s?.version===1&&v.s.rank>0&&v.s.rank<=10&&v.s.soldiers?.length===people.length)return v as {s:State,p:Avatar}
  }catch{ /* A broken slot should not prevent a new game. */ }
 }
 function save(){
- if(playing&&!guest)try{localStorage.setItem(saveKey,JSON.stringify({s,p}))}catch{notice('Сохранение недоступно в этом браузере.')}
+ if(playing&&!guest)try{localStorage.setItem(coop?multi:solo,JSON.stringify({s,p}))}catch{notice('Сохранение недоступно в этом браузере.')}
 }
 function start(load=false){
  const v=load&&readSave()
@@ -57,7 +60,7 @@ function open(next:string,html:string){
  if(document.pointerLockElement)document.exitPointerLock()
 }
 function home(){
- save();playing=false;promote=false;coop=false;guest=false;remotes=[]
+ save();room?.close();room=undefined;chat=[];playing=false;promote=false;coop=false;guest=false;remotes=[]
  open('menu',menu(!!readSave(),sound.on))
 }
 function close(){
@@ -66,11 +69,11 @@ function close(){
  mode='';target=-1;game=undefined;screen.innerHTML='';hud.hidden=false;keys.clear();lock()
 }
 function pause(){
- open('pause',sheet('Перерыв','<p>'+(coop?'В общей комнате время продолжает идти.':'Прогресс сохранён в этом браузере.')+'</p><div class="choices">'+btn('close','Продолжить','play')+btn('options','Настройки и управление','options')+btn('home','В главное меню','back')+'</div>'))
+ open('pause',sheet('Перерыв','<p>'+(coop?'В общей комнате время продолжает идти.':'Прогресс сохранён в этом браузере.')+'</p><div class="choices">'+(room?btn('room','Комната • '+room.code,'team'):'')+btn('close','Продолжить','play')+btn('options','Настройки и управление','options')+btn('home','В главное меню','back')+'</div>'))
  save()
 }
 function settings(){
- const keys=[['WASD','Движение'],['Shift','Бег'],['Ctrl','Присесть'],['Пробел','Прыжок'],['E','Действие'],['Q','Приказы'],['M','Карта'],['J','Журнал'],['R','Личное дело'],['Tab','Вещи'],['C','Вид со спины'],['T','Чат в коопе'],['Esc','Меню / закрыть'],['← →','Поворот']]
+ const keys=[['WASD','Движение'],['Shift','Бег'],['Ctrl','Присесть'],['Пробел','Прыжок'],['E','Действие'],['Q','Приказы'],['M','Карта'],['J','Журнал'],['R','Личное дело'],['Tab','Вещи'],['C','Камера / форма'],['T','Чат в коопе'],['Esc','Меню / закрыть'],['← →','Поворот']]
  open('options',sheet('Настройки',`<div class="actions">${btn('sound','Звук '+(sound.on?'вкл.':'выкл.'),sound.on?'sound':'mute')}${btn('full','На весь экран','full')}</div>
  <div class="ledger"><div><b>Мышь</b><input type="range" min="25" max="200" value="${sensitivity}" id="sens"></div>
  <div><b>Детализация</b><input type="range" min="50" max="125" step="5" value="${view.quality*100}" id="quality"></div></div>
@@ -107,9 +110,11 @@ function progress(oldRank:number,serial:number,jobCount:number,previousLog:strin
  }
 }
 function send(a:Action){
+ if(guest){room?.send({kind:'act',action:a});return true}
  const before=[s.rank,s.serial,s.jobs.length,s.log[0]] as const
  if(!apply(s,a,p.slot)){notice('Обстановка изменилась. Проверь журнал или состав наряда.');return false}
  progress(...before)
+ broadcast(true)
  return true
 }
 function interact(){
@@ -181,6 +186,12 @@ function action(value:string){
  sound.start();sound.noise('click')
  const [a,k]=value.split('-'),n=Number(k)
  switch(a){
+ case 'coop':lobby();break
+ case 'room':roomInfo();break
+ case 'connect':connect(k);break
+ case 'abort':room?.close();room=undefined;lobby();break
+ case 'share':copyInvite();break
+ case 'chat':writeChat();break
  case 'new':
   if(readSave())open('reset',sheet('Начать заново?',`<p>Предыдущее сохранение в этом браузере заменится, включая звание и наряды.</p><div class="actions">${btn('confirm','Начать заново','next','cta')}${btn('close','Отмена')}</div>`))
   else start()
@@ -235,6 +246,8 @@ screen.addEventListener('input',e=>{
 
 window.addEventListener('keydown',e=>{
  const code=e.code
+ if(code==='Enter'&&mode==='chat'){e.preventDefault();writeChat();return}
+ if(code==='Enter'&&mode==='lobby'&&e.target instanceof HTMLInputElement){connect('join');return}
  if(code==='Escape'&&!e.repeat){
   if(mode&&mode!=='menu')close()
   else if(!mode)pause()
@@ -253,6 +266,8 @@ window.addEventListener('keydown',e=>{
  keys.add(code)
  switch(code){
  case 'KeyE':interact();break
+ case 'KeyT':if(coop)chatPanel();break
+ case 'KeyP':if(coop)roomInfo();break
  case 'KeyQ':{
   const id=nearest(s,p)?.npc
   orders(true,id!==undefined&&under(s).includes(id)&&!['order','replace','sign'].includes(cur(s)?.kind)?id:-1)
@@ -261,7 +276,11 @@ window.addEventListener('keydown',e=>{
  case 'KeyJ':open('journal',journal(s));break
  case 'KeyR':open('dossier',dossier(s,s.rank));break
  case 'Tab':inventory();break
- case 'KeyC':view.photo=!view.photo;break
+ case 'KeyC':
+  if(!view.photo)view.photo=true
+  else if(!view.inspect)view.inspect=true
+  else view.photo=view.inspect=false
+  break
  case 'Space':if(height===0)velocity=4;break
  case 'KeyF':interact();break
  }
@@ -277,7 +296,8 @@ document.addEventListener('pointerlockchange',()=>{
  if(!document.pointerLockElement&&playing&&!mode&&document.hasFocus())pause()
 })
 window.addEventListener('blur',()=>{keys.clear();save();if(!mode&&playing&&!coop)pause()})
-window.addEventListener('pagehide',save)
+window.addEventListener('pagehide',()=>{save();room?.close()})
+window.addEventListener('pageshow',e=>{if(e.persisted&&coop)home()})
 const held=(name:string)=>Number(keys.has(name))
 let height=0,velocity=0,nextStep=0
 function move(dt:number,t:number){
@@ -312,6 +332,11 @@ function frame(ms:number){
    if(s.event!==event&&event!==-1)notice('Громкая связь  /  '+s.news,6200)
    if(before[1]!==s.serial||s.jobs.length!==before[2])progress(...before)
   }
+  if(room&&t-netLast>=.065){
+   netLast=t
+   if(guest)room.send({kind:'move',avatar:p})
+   else{const full=t-netFull>.65;broadcast(full);if(full)netFull=t}
+  }
   if(t>lastSave+5){lastSave=t;save()}
  }
  view.draw(t,dt,s,p,remotes,!playing,target)
@@ -325,5 +350,167 @@ function frame(ms:number){
  byId('loading')?.remove()
  requestAnimationFrame(frame)
 }
-home();requestAnimationFrame(frame)
+function boot(){
+ home();requestAnimationFrame(frame)
+ const invite=location.hash.match(/^#(lan|online)=([A-Z2-9]{7})$/)
+ if(invite){
+  pending=invite[2];netType=invite[1] as NetMode
+  history.replaceState(null,'',location.pathname+location.search)
+  lobby()
+ }
+ if(!location.hostname.endsWith('github.io'))void fetch('./lan.json').then(r=>r.ok?r.json():null).then(m=>{
+  if(m?.version===1){hasLAN=true;if(!invite)netType='lan'}
+ }).catch(()=>{})
+}
+
+
+function lobby(){
+ const v=readSave(multi),single=readSave()
+ open('lobby',sheet('Совместная служба',`
+ <p>До четырёх игроков. Одна карьера, общий опыт и приказы. Прогресс комнаты хранится у ведущего отдельно от одиночного.</p>
+ <select id="transport">
+ <option value="online" ${netType==='online'?'selected':''}>Интернет • WebRTC</option>
+ ${hasLAN||netType==='lan'?'<option value="lan" '+(netType==='lan'?'selected':'')+'>Локальная сеть • LAN</option>':''}
+ </select>
+ <div class="fine">Интернет использует PeerJS для установки соединения. Играй с теми, кому доверяешь. LAN работает через один сервер игры.</div>
+ <h3>Ведущему</h3>
+ <div class="actions">
+ ${v?btn('connect-resume','Продолжить • '+ranks[v.s.rank-1].title,'next'):''}
+ ${btn('connect-host',v?'Новая комната':'Создать комнату','team','cta')}
+ ${single&&!v?btn('connect-solo','Взять копию одиночной игры','','quiet'):''}</div>
+ <h3>Напарнику</h3><div class="join"><input type="text" id="code" maxlength="7" placeholder="Код комнаты" value="${pending}" autocomplete="off" spellcheck="false">${btn('connect-join','Войти','arrow')}</div>
+ <p class="fine">Второй слот — Вера. В комнате общее звание, вещи и назначенцы. Переписка по T, приглашение по P.</p>`))
+}
+function roomInfo(){
+ if(!room)return
+ const link=room.link
+ open('room',sheet('Комната • '+room.code,`
+ <p>${room.type==='lan'?'Локальная сеть':'Интернет'} • Ведущий хранит общее сохранение.</p>
+ <div class="roster">${[p,...remotes.map(r=>r.avatar)].sort((a,b)=>a.slot-b.slot).map(a=>'<p>★ '+guestName(a.slot)+(a===p?' • ты':'')+(a.slot===0?' • ведущий':'')+'</p>').join('')}</div>
+ <div class="fine">Приглашение</div><input id="invite" readonly type="text" value="${esc(link)}">
+ ${location.hostname==='127.0.0.1'||location.hostname==='localhost'?'<p class="fine">Адрес этой вкладки доступен только на этом ПК. Для второго ПК откройте одинаковый сетевой адрес игры и введите код.</p>':''}
+ <div class="actions">${btn('share','Скопировать код','paper')}${btn('close','В часть','play','cta')}</div>`))
+}
+function copyInvite(){
+ const code=room?.code||''
+ if(navigator.clipboard)void navigator.clipboard.writeText(code).then(()=>notice('Код скопирован.')).catch(()=>notice(code))
+ else{
+  const field=byId('invite') as HTMLInputElement
+  field.focus();field.setSelectionRange(field.value.length-7,field.value.length)
+  notice('Нажми Ctrl+C')
+ }
+}
+function connect(which:string){
+ if(mode==='lobby'){
+  netType=(byId('transport') as HTMLSelectElement).value as NetMode
+  pending=(byId('code') as HTMLInputElement).value.trim().toUpperCase()
+ }
+ if(which==='join'&&!/^[A-Z2-9]{7}$/.test(pending)){notice('Нужны семь символов из приглашения.');return}
+ if(which==='host'&&readSave(multi)){
+  open('reset',sheet('Заменить сохранение комнаты?',`<p>Предыдущая совместная карьера заменится после создания комнаты. Одиночная останется.</p><div class="actions">${btn('connect-fresh','Создать','team','cta')}${btn('coop','Назад')}</div>`));return
+ }
+ room?.close()
+ open('connecting',sheet('Связь с частью…','<p>Подключение. Если сеть не пропускает прямое соединение, используй LAN.</p>'+btn('abort','Отмена','back')))
+ const load=which==='resume'?readSave(multi):which==='solo'?readSave():undefined
+ room=new Room(netType,which==='join'?pending:'',{
+  ready(slot){
+   guest=slot!==0;coop=true;p=fresh(slot);height=velocity=0
+   if(guest){room?.send({kind:'move',avatar:p});return}
+   s=load?.s||initial();if(load)p={...load.p,slot:0}
+   playing=true;initHud();roomInfo();save()
+  },
+  join(id){
+   remotes=remotes.filter(r=>r.avatar.slot!==id)
+   remotes.push({name:guestName(id),avatar:fresh(id)})
+   notice(guestName(id)+' в части.');broadcast(true)
+   if(mode==='room')roomInfo()
+  },
+  left(id){
+   remotes=remotes.filter(r=>r.avatar.slot!==id)
+   notice(guestName(id)+' покидает часть.');broadcast(true)
+   if(playing)updateHud(s,p,remotes,view,coop)
+   if(mode==='room')roomInfo()
+  },
+  data:receive,
+  end(message){home();notice(message,5600)}
+ })
+}
+function chatPanel(){
+ open('chat',sheet('Связь с отрядом',`<div id="chatlog">${chat.map(t=>'<p>'+esc(t)+'</p>').join('')}</div>
+ <div class="join"><input type="text" id="message" maxlength="170" placeholder="Сообщение" autocomplete="off">${btn('chat','Отправить','chat')}</div>`))
+ byId('message').focus()
+}
+function incoming(slot:number,text:string){
+ const line=guestName(slot)+' • '+text.slice(0,170)
+ chat.push(line);chat=chat.slice(-12)
+ if(mode==='chat'){const log=byId('chatlog');log.innerHTML=chat.map(t=>'<p>'+esc(t)+'</p>').join('');log.scrollTop=log.scrollHeight}
+ else notice(line,6000)
+}
+function writeChat(){
+ const text=(byId('message') as HTMLInputElement).value.trim()
+ if(text){room?.send({kind:'chat',slot:p.slot,text});if(!guest)incoming(0,text)}
+ close()
+}
+function broadcast(full:boolean){
+ if(!room||guest||!remotes.length)return
+ const avatars=[p,...remotes.map(r=>r.avatar)]
+ room.send(full?{kind:'sync',avatars,state:s}:{kind:'sync',avatars,actors:s.soldiers.map(n=>[n.x,n.z,n.yaw,n.move,n.mode])})
+}
+
+
+function receive(id:number,msg:Packet){
+ if(!msg||typeof msg!=='object'||!room||!coop)return
+ if(msg.kind==='chat'&&typeof msg.text==='string'){
+  const slot=guest?(msg.slot??0):id
+  incoming(slot,msg.text)
+  if(!guest)room.send({kind:'chat',slot,text:msg.text.slice(0,170)})
+  return
+ }
+ if(guest){
+  if(id!==0)return
+  if(msg.kind==='note'){notice(msg.text);return}
+  if(msg.kind!=='sync'||!Array.isArray(msg.avatars))return
+  const prev=remotes.length
+  remotes=msg.avatars.filter(a=>validAvatar(a,a.slot)&&a.slot!==p.slot).map(avatar=>({name:guestName(avatar.slot),avatar}))
+  if(mode==='room'&&remotes.length!==prev)roomInfo()
+  if(msg.state&&msg.state.version===1&&msg.state.soldiers?.length===people.length){
+   const before=[s.rank,s.serial,s.jobs.length,s.log[0]] as const
+   const event=s.event
+   s=msg.state
+   if(!playing){
+    const lead=remotes.find(r=>r.avatar.slot===0)?.avatar
+    if(lead){p.x=lead.x;p.z=lead.z;p.yaw=lead.yaw
+     for(const dx of [1.32,-1.32,2.4,-2.4])if(!blocked(pt(p.x+dx,p.z),s.rank)){p.x+=dx;break}
+    }
+    playing=true;initHud();close();notice('Ты в части • '+guestName(p.slot)+'   /   T — чат, P — состав комнаты')
+   }else{
+    if(event!==s.event&&event!==-1)notice('Громкая связь  /  '+s.news,6200)
+    if(s.serial!==before[1]&&(mode==='manual'||mode==='talk'))close()
+    progress(...before)
+   }
+  }else if(playing&&msg.actors?.length===s.soldiers.length){
+   msg.actors.forEach(([x,z,yaw,move,mode],i)=>Object.assign(s.soldiers[i],{x,z,yaw,move,mode}))
+  }
+ }else{
+  const actor=remotes.find(r=>r.avatar.slot===id)
+  if(!actor)return
+  if(msg.kind==='move'&&validAvatar(msg.avatar,id))actor.avatar=msg.avatar
+  if(msg.kind==='act'){
+   const a=msg.action
+   if(!a||typeof a!=='object')return
+   if('id' in a&&!Number.isSafeInteger(a.id))return
+   if(a.type==='order'&&(!Array.isArray(a.crew)||a.crew.length>19||!a.crew.every(Number.isSafeInteger)||a.decree!==undefined&&(!Number.isInteger(a.decree)||!decrees[a.decree])))return
+   if(a.type==='cancel'&&!Number.isSafeInteger(a.index))return
+   if(a.type==='swap'&&!Number.isSafeInteger(a.replace))return
+   const before=[s.rank,s.serial,s.jobs.length,s.log[0]] as const
+   if(apply(s,a,id)){
+    if(before[1]!==s.serial&&['talk','manual'].includes(mode))close()
+    progress(...before)
+    if(a.type==='order'&&mode==='orders')orders()
+   }else room.send({kind:'note',text:'Задание или состав уже изменились. Сверься с журналом.'},id)
+   broadcast(true)
+  }
+ }
+}
+boot()
 

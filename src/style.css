@@ -157,3 +157,10 @@ kbd{font:700 13px var(--body);min-width:24px;padding:2px 5px;color:inherit;text-
  .keybar{display:none}#rank{bottom:2vh}.controls{grid-template-columns:1fr}
 }
 
+.join{display:flex;align-items:center;gap:12px}
+.join input{min-width:0}
+#code{letter-spacing:.25em;text-transform:uppercase}
+#chatlog{max-height:42vh;overflow-y:auto;overflow-wrap:anywhere}
+#notices>div{overflow-wrap:anywhere}
+#chatlog p{font-size:16px;margin:6px 0}
+#invite{user-select:all}

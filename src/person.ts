@@ -10,7 +10,7 @@ export function human(parent:T.Object3D,id:number,rank:number,female=false,look=
  const skin=['#d99465','#df9e73','#ffc594','#c38458','#f3b988'][id%5]
  const hair=look==='grey'?'#aca48e':female?['#572f1b','#682f17','#37231c','#8c4723'][id%4]:['#714221','#2d251d','#563626'][id%3]
  const root=group(parent),body=group(root,0,.865),shirt=group(body)
- const head=group(body,0,.75),arms:T.Group[]=[],legs:T.Group[]=[]
+ const head=group(body,0,.75),arms:T.Group[]=[],legs:T.Group[]=[],elbows:T.Group[]=[]
  const wide=female?.92:id%4===1?1.12:1
  const size=hero?(female?.965:1.04):.95+(id*3%7)*.016
  root.scale.set(size*wide,size,size)
@@ -52,17 +52,26 @@ export function human(parent:T.Object3D,id:number,rank:number,female=false,look=
  }
  if(cook)box(shirt,white,0,.283,.168,.363,.647,.036)
  if(doctor){box(shirt,edge,.136,.465,.17,.09,.026,.008);box(shirt,edge,.136,.465,.17,.028,.09,.009)}
+ if(rank===10){
+  for(const s of [-1,1]){
+   for(let j=0;j<7;j++)box(shirt,brass,s*(.165+j*.024),.609,.094,.016,.089,.017)
+   box(shirt,brass,s*.119,.167,.147,.147,.013,.017)
+  }
+  star(shirt,brass,.112,.361,.17,.052)
+ }
  bake(shirt)
  // Hinged arms and boots
  for(const s of [-1,1]){
   const arm=group(body,s*(female?.272:.303),.58,0);arms.push(arm)
   ball(arm,coat,0,0,0,.107,.099,.12)
   cyl(arm,coat,0,-.132,0,.088,.28,.11)
-  cyl(arm,coat,0,-.357,.024,.077,.23,.093).rotation.x=-.19
-  cyl(arm,rank>=5?brass:'#534d31',0,-.453,.047,.079,.034)
-  ball(arm,rank>=9?sole:skin,0,-.547,.062,.074,.105,.083)
-  ball(arm,rank>=9?sole:skin,-s*.056,-.537,.126,.035,.063,.036)
-  bake(arm)
+  const forearm=group(arm,0,-.257,.008);elbows.push(forearm)
+  ball(arm,coat,0,-.24,.006,.09,.092,.093)
+  cyl(forearm,coat,0,-.1,.016,.077,.23,.093).rotation.x=-.19
+  cyl(forearm,rank>=5?brass:'#534d31',0,-.196,.039,.079,.034)
+  ball(forearm,rank===10?white:rank>=9?sole:skin,0,-.29,.054,.074,.105,.083)
+  ball(forearm,rank===10?white:rank>=9?sole:skin,-s*.056,-.28,.118,.035,.063,.036)
+  bake(forearm);bake(arm)
   const leg=group(root,s*.124,.876,0);legs.push(leg)
   cyl(leg,trouser,0,-.23,0,.112,.48,.12)
   ball(leg,trouser,0,-.414,0,.126,.129,.125)
@@ -136,8 +145,13 @@ export function human(parent:T.Object3D,id:number,rank:number,female=false,look=
   legs.forEach((v,i)=>{const s=i?1:-1;v.rotation.x=s*p*.6;v.rotation.z=s*.029})
   arms.forEach((v,i)=>{
    const s=i?1:-1
-   v.rotation.x=mode==='work'?-.93+Math.sin(t*7+s)*.48:mode==='salute'&&!i?-2.956:-s*p*.62-.07
-   v.rotation.z=mode==='salute'&&!i?.258:s*.068
+   const salute=mode==='salute'&&!i
+   v.rotation.order='ZXY'
+   v.rotation.x=mode==='work'?-.81+Math.sin(t*7+s)*.48:salute?-.46:-s*p*.62-.07
+   v.rotation.z=salute?-1.755:s*.068
+   elbows[i].rotation.order='ZXY'
+   elbows[i].rotation.z=salute?-2.16:0
+   elbows[i].rotation.x=salute?-.06:mode==='work'?-.55:moving?-.23:-.09
   })
  }
  return {root,pose,rank,destroy:()=>discard(root)}

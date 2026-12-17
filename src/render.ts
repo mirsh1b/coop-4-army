@@ -25,6 +25,7 @@ export class View {
  hands=new T.Group()
  lastHand=''
  photo=false
+ inspect=false
  fov=71
  quality=1
  bob=0
@@ -67,6 +68,7 @@ export class View {
  }
  resize(){
   this.gl.setPixelRatio(Math.min(window.devicePixelRatio,1.5)*this.quality)
+  this.gl.shadowMap.enabled=this.quality>.575
   this.gl.setSize(innerWidth,innerHeight,false)
   this.camera.aspect=innerWidth/innerHeight;this.camera.updateProjectionMatrix()
  }
@@ -132,7 +134,7 @@ export class View {
    pose(t,false,i?'':'salute')
   })
   let fov=menu?46:this.fov
-  const shoulder=cameraPoint(p,p.yaw,-3.15,.42)
+  const shoulder=this.inspect?cameraPoint(p,p.yaw,2.4,0):cameraPoint(p,p.yaw,-3.15,.42)
   const third=this.photo&&!menu&&target<0&&line(p,shoulder,s.rank,.16)
   if(menu){
    cam.position.set(-2.708+Math.sin(t*.173)*.092,1.215,9.42)
@@ -151,8 +153,10 @@ export class View {
    this.bob+=dt*(p.sprint?13:9)
    const h=p.eye+(p.walk?Math.sin(this.bob*2)*.027:Math.sin(t*2.35)*.005)
    cam.position.set(third?shoulder.x:p.x,h+(third?.64:0),third?shoulder.z:p.z)
-   cam.rotation.set(third?Math.min(-.144,p.pitch):p.pitch,p.yaw,0,'YXZ')
-   if(p.sprint)fov+=4
+   if(third&&this.inspect){
+    cam.position.y=h-.39;cam.lookAt(p.x,1.008,p.z)
+   }else cam.rotation.set(third?Math.min(-.144,p.pitch):p.pitch,p.yaw,0,'YXZ')
+   if(third&&this.inspect)fov=56;else if(p.sprint)fov+=4
   }
   if(cam.fov!==fov){cam.fov=fov;cam.updateProjectionMatrix()}
   this.light(t,s,menu)
