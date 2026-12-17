@@ -27,7 +27,7 @@ PROFILES = {
     'npc-13': (4, 1.05, .6), 'npc-14': (4, 1.0, -1.6),
     'npc-15': (0, .98, -.7), 'npc-16': (3, .89, -1.1),
     'npc-17': (2, 1.08, 1.5), 'npc-18': (3, 1.0, 1.2),
-    'narrator': (1, .99, -.4),
+    'narrator': (1, .99, -.4), 'pa': (3, 1.115, -1.5),
 }
 NORMALIZATION = str.maketrans({'—': ',', '–': ',', '…': '.', '•': '.', '«': '', '»': '', '“': '', '”': '', '"': '', 'ё': 'ё'})
 SPOKEN = {'КПП': 'ка-пэ-пэ', '404': 'четыреста четыре', 'Excel': 'Эксель',
@@ -60,6 +60,7 @@ def main():
     parser.add_argument('script',type=Path)
     parser.add_argument('model',type=Path)
     parser.add_argument('--cache',type=Path,default=ROOT/'.voice-build/render-cache.json')
+    parser.add_argument('--only', action='append', help='render matching speaker/line key prefixes and merge them into the existing index')
     args=parser.parse_args()
     if hasattr(os,'sched_getaffinity'):
         os.sched_setaffinity(0,sorted(os.sched_getaffinity(0))[:2])
@@ -80,19 +81,30 @@ def main():
     src=json.loads(args.script.read_text(encoding='utf-8'))
     definitions=json.loads(args.cache.read_text()) if args.cache.exists() else {}
     new_definitions={}
+    if args.only:
+        src=[clip for clip in src if any((clip['speakerId']+'/'+clip['lineId']).startswith(prefix) for prefix in args.only)]
+        if not src: raise ValueError('No matching voice cues')
     speaker=Synth(Model(model_path=args.model))
     OUTPUT.mkdir(parents=True,exist_ok=True)
     assets,dialogue,times,failures={},{},{},[]
+    if args.only:
+        existing=INDEX.read_text(encoding='utf-8')
+        assets,dialogue,times=(json.loads(re.search(rf'{name}:Readonly<Record<string,\w+>>=(\{{.*?\n\}})',existing,re.S)[1])
+                               for name in ('voiceAssets','voiceDialogue','voiceTimes'))
+        new_definitions.update(definitions)
     for clip in src:
         who,line=clip['speakerId'],clip['lineId']
         key=who+'/'+line
-        if not re.fullmatch(r'(?:npc-\d+|narrator)/[a-z\d][a-z\d.-]*',key):
+        if not re.fullmatch(r'(?:npc-\d+|narrator|pa)/[a-z\d][a-z\d.-]*',key):
             raise ValueError(f'Unsafe asset key: {key}')
         target=OUTPUT/f'{who}-{line}.mp3'
         exact=normalize(clip['text'])
+        # Pause and punch the same words through a distant PA, without louder playback.
+        if who=='pa':
+            exact=exact.replace('Товарищи, найден', 'Товарищи! Найден').rstrip('.')+'!'
         preset=PROFILES[who]
         limit=clip.get('maxMs')
-        fingerprint=hashlib.sha256(json.dumps([exact,preset,limit,'vosk.0.9-v2']).encode()).hexdigest()
+        fingerprint=hashlib.sha256(json.dumps([exact,preset,limit,'vosk.0.9-pa-v1' if who=='pa' else 'vosk.0.9-v2']).encode()).hexdigest()
         try:
             if not (target.exists() and definitions.get(key)==fingerprint):
                 with tempfile.TemporaryDirectory(dir=args.cache.parent) as temp:
@@ -104,7 +116,10 @@ def main():
                     # and preserve 100 ms of headroom after the spoken line.
                     base=f'asetrate={22050*pitch:.5f},aresample=22050,atempo={1/pitch:.8f}'
                     def encode(squeeze=1):
-                        filters=f'{base},atempo={squeeze:.8f},highpass=f=70,loudnorm=I=-19:LRA=7:TP=-2.5,apad=pad_dur=0.1'
+                        color='highpass=f=70,loudnorm=I=-19:LRA=7:TP=-2.5'
+                        if who=='pa':
+                            color='highpass=f=280,lowpass=f=3650,equalizer=f=1650:t=q:w=1:g=2,acompressor=threshold=0.14:ratio=4:attack=8:release=65,aecho=0.83:0.87:38:0.13,loudnorm=I=-20:LRA=6:TP=-3.5'
+                        filters=f'{base},atempo={squeeze:.8f},{color},apad=pad_dur=0.1'
                         subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-y','-i',str(wav),
                                         '-af',filters,'-ar','24000','-ac','1','-codec:a','libmp3lame','-b:a','48k',
                                         '-map_metadata','-1',str(tmp)],check=True)

@@ -1,3 +1,4 @@
+import {npcExtraDialogue} from './npc-life.ts'
 import {extra} from './jokes.ts'
 import {people} from './content.ts'
 import {commands,cur,fear,jobFor,rankName,type State} from './sim.ts'
@@ -57,6 +58,8 @@ export function lines(s:State,id:number,tool:string):Lines{
  ['Спасибо… Товарищ капитан, а почему в стакане ручка от ёршика?','Есть. Разрешите хотя бы попрощаться с семьёй?','Я понял. Можно я сам себя туда отправлю? Так не страшно.']]
  const replies=cruelty[s.rank-1]
  const end=ambientReactions[lower?'lower':boss?'boss':'peer']
+ const life=!job?npcExtraDialogue(s,id):undefined
+ if(life)return [life.request,replies,[life.reply,end[1],end[2]]]
  return [intro+q,replies,end]
 }
 type DialogueKey=Pick<KeyboardEvent,'code'|'repeat'|'altKey'|'ctrlKey'|'metaKey'|'shiftKey'>

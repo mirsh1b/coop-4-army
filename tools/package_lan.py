@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -14,7 +15,11 @@ parser.add_argument("--base", required=True, help="published base commit")
 parser.add_argument("--expect-head", help="verified integration commit")
 parser.add_argument("--tests-passed", type=int)
 parser.add_argument("--play-only", action="store_true", help="omit the developer patch from the player archive")
+parser.add_argument("--top-folder", help="put every packaged file in this single Windows-safe root folder")
 args = parser.parse_args()
+if args.top_folder and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,62}", args.top_folder):
+    parser.error("--top-folder must be one simple Windows-safe folder name")
+prefix = f"{args.top_folder}/" if args.top_folder else ""
 root = Path(__file__).resolve().parents[1]
 output = args.output.resolve()
 
@@ -63,6 +68,8 @@ readme += """
 ## Что в готовом архиве
 
 На Windows распакуйте архив целиком, не запускайте файл из окна архиватора.
+Если уже открыто окно прежнего запуска, сначала закройте его. Откройте
+Start-404.cmd из распакованной папки игры.
 Ведущему с установленной Node.js 24 LTS осталось открыть Start-404.cmd.
 Папка node_modules/ws включена вместе с лицензией: pnpm и скачивание
 библиотек для готового запуска не нужны. Напарник ничего из архива
@@ -81,20 +88,21 @@ if args.tests_passed is not None:
 readme += "Настоящий сеанс Radmin VPN на двух Windows-ПК не проверялся.\n"
 
 with zipfile.ZipFile(output, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-    archive.writestr("README_RU.md", readme)
+    archive.writestr(prefix + "README_RU.md", readme)
     if not args.play_only:
-        archive.writestr("0001-rework-404.patch", patch)
+        archive.writestr(prefix + "0001-rework-404.patch", patch)
     for name, file in paths.items():
-        archive.write(file, name)
+        archive.write(file, prefix + name)
 with zipfile.ZipFile(output) as archive:
     assert archive.testzip() is None, "A ZIP entry failed its CRC check"
     expected = {"README_RU.md", *paths}
     if not args.play_only:
         expected.add("0001-rework-404.patch")
-        assert archive.read("0001-rework-404.patch") == patch
-    assert set(archive.namelist()) == expected
-    assert archive.read("README_RU.md") == readme.encode()
+        assert archive.read(prefix + "0001-rework-404.patch") == patch
+    assert set(archive.namelist()) == {prefix + name for name in expected}
+    assert len({name.casefold() for name in archive.namelist()}) == len(expected)
+    assert archive.read(prefix + "README_RU.md") == readme.encode()
     for name, file in paths.items():
-        assert archive.read(name) == file.read_bytes(), name
+        assert archive.read(prefix + name) == file.read_bytes(), name
 print(f"{output}: {len(expected)} verified entries, {output.stat().st_size} bytes")
 print("SHA256:", hashlib.sha256(output.read_bytes()).hexdigest())

@@ -1,5 +1,5 @@
 import './cutscene.css'
-import {cutscenes,shotCamera,type CutsceneCamera} from './cutscene-content.ts'
+import {choiceCamera,cutscenes,shotCamera,type CutsceneCamera} from './cutscene-content.ts'
 import {cutsceneFrame,CutsceneClock,type CutsceneInput,type CutsceneSnapshot} from './cutscene.ts'
 import {esc} from './design.ts'
 import {focusCutsceneSkip,revealCutsceneCaption,trapCutsceneTab} from './cutscene-focus.ts'
@@ -108,6 +108,7 @@ export class CutsceneOverlay{
  camera(now:number):CutsceneCamera|undefined{
   const snapshot=this.snapshot
   if(!snapshot||snapshot.phase==='ready')return
+  if(snapshot.phase==='choice')return choiceCamera(cutscenes[snapshot.sceneId],this.motion.matches)
   const beat=cutsceneFrame(snapshot)
   const elapsed=this.clock.elapsed(now)
   return shotCamera(beat.shot,beat.ms?elapsed/beat.ms:.55,this.motion.matches,beat.line,beat.ms)

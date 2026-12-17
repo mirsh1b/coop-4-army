@@ -1,5 +1,6 @@
 import {btn,esc,ico,rankCard,board} from './design.ts'
 import {chapters,ranks,people,decrees} from './content.ts'
+import {npcDesire,npcReadiness} from './npc-life.ts'
 import {rankName,cur,currentJob,under,free,availableSlots,jobFor,fear,candidates,manager,type State} from './sim.ts'
 import {places} from './map.ts'
 import {goalCard} from './goal.ts'
@@ -63,6 +64,7 @@ export function commandPanel(s:State,tab:string,selected:number[],side:number,fo
  if(tab==='unit'){
   const id=focused,n=s.soldiers[id]
   if(n)body=`<div class="focus">${board(n.rank)}<div><h3>${rankName(n.rank)} ${people[id].name}</h3>${n.job} • Доверие ${n.trust}</div></div>
+   <p class="fine">Хочет: ${esc(npcDesire(n,s.day,id))}. Реакция: ${esc(npcReadiness(n,s.stance))}.</p>
    <div class="actions">${jobFor(s,id)?'В наряде. Сначала отзови приказ.':[['follow','За мной'],['post','Стой здесь'],['assemble','Ко мне'],['salute','Смирно'],['free','Вольно']].map(([cmd,label])=>btn('cmd-'+cmd,label)).join('')}</div>
    <div class="actions">${btn('form','Построить свободных','team','quiet')}${btn('dismiss','Разойтись','','quiet')}</div>
    ${s.rank===10&&n.loyal&&!jobFor(s,id)&&candidates(s).length?`<h3>Заменить на посту</h3><select id="successor">${candidates(s).map(i=>'<option value="'+i+'">'+people[i].name+'</option>').join('')}</select><div class="actions">${btn('swap','Сменить назначенца')}</div>`:''}`

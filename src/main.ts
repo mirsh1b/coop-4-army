@@ -24,6 +24,10 @@ import {interiorActivity} from './interior-activity.ts'
 import {sharedInteriorStamps} from './interior-stamps.ts'
 import {atCheckpointDesk,checkpointInspection} from './checkpoint-inspection.ts'
 import {createInteriorVoiceCues} from './interior-voice.ts'
+import {paAnnouncement} from './pa-content.ts'
+import {ALARM_BADGE,BaseAlarmHost,alarmChime,alarmPacketState,byAlarmDesk,grantAlarmBadge,newerAlarmState,type AlarmInput,type AlarmSeat,type AlarmState} from './base-alarm.ts'
+import {alarmMarkup} from './base-alarm-ui.ts'
+import './base-alarm.css'
 import {Room,guestName,validAvatar,ROOM_CODE,ROOM_SEATS,type Packet,type RoomEndKind} from './net.ts'
 import {serverIsLan} from './lan-probe.ts'
 import {copySelectedInvite,lobbyCopy,rosterAside,tryCopyInvite,type InviteKind} from './lobby-copy.ts'
@@ -35,8 +39,9 @@ import {commandPanel,dossier,journal,phase,promotion,sheet} from './panels.ts'
 import {pauseMarkup,focusPauseDialog,wrapPauseTab} from './pause-ui.ts'
 import {pairedGameplay} from './pair-game.ts'
 import {Sound,minigame,tip} from './work.ts'
-import {configureVoice,getVoicePrefs,hasVoiceClip,npcVoiceCue,playVoice,replayVoice,setVoiceVisible,silenceVoice,stopVoice,voiceDurationMs,voiceUnlock} from './voice.ts'
+import {configureVoice,getVoicePrefs,hasVoiceClip,npcPlaybackCue,playPublicAddress,playVoice,replayVoice,setVoiceVisible,silenceVoice,stopPublicAddress,stopVoice,voiceDurationMs,voiceUnlock} from './voice.ts'
 import {createPairArrival,pairArrivalCaption} from './voice-arrival.ts'
+import {createNpcAmbient} from './npc-life.ts'
 import type {VoiceCue} from './voice-player.ts'
 import {people,decrees,ranks} from './content.ts'
 import {CutsceneSession} from './cutscene-session.ts'
@@ -45,7 +50,7 @@ import {SharedDialogueHost,DIALOGUE_WINDOW_MS,acceptDialogueVersion,emptyDialogu
  type DialogueCancellation,type DialogueVersion,type ResidentSceneWire,type Seat,type SharedDialogueInput,type SharedDialogueSource} from './shared-dialogue.ts'
 import {sharedDialogueMarkup,sharedDialogueShortcut} from './shared-dialogue-ui.ts'
 import {SharedDialogueLink} from './shared-dialogue-link.ts'
-import {prepareSharedDialogue,requiresSharedVote} from './shared-dialogue-game.ts'
+import {applySharedDecision,prepareSharedDialogue,requiresSharedVote} from './shared-dialogue-game.ts'
 import {sharedDialogueCue,sharedDialogueVoiceChange} from './shared-dialogue-voice.ts'
 
 const canvas=byId('world') as HTMLCanvasElement
@@ -69,7 +74,7 @@ type DialogueVoice=VoiceCue|{npc:number,caption:string,eventId?:string}
 function cueFromVoiceDetail(detail:DialogueVoice|undefined){
  if(!detail||typeof detail!=='object')return
  if('npc' in detail){
-  const cue=npcVoiceCue(detail.npc,detail.caption)
+  const cue=npcPlaybackCue(detail.npc,detail.caption)
   if(cue)return {...cue,eventId:detail.eventId}
  }else if(typeof detail.speakerId==='string'&&typeof detail.lineId==='string')return detail
 }
@@ -151,6 +156,58 @@ const cutsceneSession=new CutsceneSession({
   if(reason==='disconnect')notice('Совместная сцена прервана: напарник отключился.')
  },
 })
+let alarmHost=new BaseAlarmHost()
+let alarmState:AlarmState|undefined,alarmClock=0
+function alarmIsActive(){return alarmState?.phase==='ready'||alarmState?.phase==='rush'}
+function alarmShow(next:AlarmState){
+ const previous=alarmState
+ alarmState=next;alarmClock=performance.now()+next.ms
+ if(next.phase==='won'||next.phase==='stopped'){
+  if(screen.dataset.sceneOwner==='alarm')delete screen.dataset.sceneOwner
+  if(mode==='alarm')close(false)
+  if(next.phase==='won'){
+   alarmChime(sound.ctx,sound.on,true)
+   notice('Бумажный потоп остановлен. Утёнка назначили архивариусом. ★ Общая награда: '+ALARM_BADGE,8000)
+  }else notice('Бумажная тревога завершена без награды. Служба продолжается.',4800)
+  return
+ }
+ const focused=mode==='alarm'&&document.activeElement instanceof HTMLElement?document.activeElement.dataset.a:undefined
+ const headerFocus=previous?.round!==next.round||previous?.phase!==next.phase
+ if(!previous||previous.id!==next.id){stopVoice();alarmChime(sound.ctx,sound.on,false)}
+ open('alarm',alarmMarkup(next,guest?1:0));screen.dataset.sceneOwner='alarm'
+ focusPauseDialog(screen,headerFocus?(next.phase==='ready'?'alarm:ready':'alarm:hint'):(focused||'alarm:hint'))
+ if(!headerFocus&&focused&&!screen.querySelector(`[data-a="${focused}"]`)){
+  screen.querySelector<HTMLButtonElement>('[data-a="alarm:0"],[data-a="alarm:hint"],[data-a="alarm:stop"]')?.focus()
+ }
+}
+function alarmPublish(next:AlarmState|undefined){
+ if(!next)return
+ if(next.phase==='won'&&grantAlarmBadge(s)){save();broadcast(true)}
+ alarmShow(next);room?.send({kind:'alarm-state',state:next},1)
+}
+function alarmHandle(seat:AlarmSeat,input:unknown){
+ if(!room||guest||!pairReady()||!input||typeof input!=='object')return
+ if((input as AlarmInput).op==='offer'){
+  const avatar=seat===0?p:remotes.find(r=>r.avatar.slot===seat)?.avatar
+  if(!avatar||!byAlarmDesk(avatar)||mode||cutsceneIsActive()||sharedDialogueIsVoting()||s.medals.includes(ALARM_BADGE))return
+  const id=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('')
+  alarmPublish(alarmHost.offer(id,Array.from(crypto.getRandomValues(new Uint8Array(6)),x=>x%3),performance.now()));return
+ }
+ alarmPublish(alarmHost.input(seat,input,performance.now()))
+}
+function alarmSend(input:AlarmInput){
+ if(guest)room?.send({kind:'alarm-input',input},0)
+ else alarmHandle(0,input)
+}
+function alarmAction(value:string){
+ if(!alarmState||!alarmIsActive())return
+ if(value==='alarm:leave'&&guest){home();return}
+ sound.start()
+ if(value==='close'||value==='alarm:stop')alarmSend({op:'stop',id:alarmState.id})
+ else if(value==='alarm:ready')alarmSend({op:'ready',id:alarmState.id})
+ else if(value==='alarm:hint')alarmSend({op:'hint',id:alarmState.id,round:alarmState.round})
+ else if(/^alarm:[0-2]$/.test(value))alarmSend({op:'pick',id:alarmState.id,round:alarmState.round,symbol:Number(value.at(-1))})
+}
 function cutsceneIsActive(){return cutsceneSession.active}
 function cutscenePair(){return pairReady()}
 let sharedHost=new SharedDialogueHost(),sharedDialogue=emptyDialogueVersion()
@@ -168,6 +225,13 @@ function announceRoomNote(text:string){
  const cue=room?interiorVoiceCue(room,text,playing&&coop&&!mode&&!cutsceneIsActive()&&!sharedDialogueIsVoting()):undefined
  notice(text,cue?Math.max(4100,(voiceDurationMs(cue)??0)+350):undefined)
  if(cue)playVoice(cue)
+}
+function announcePublicAddress(previous:number){
+ if(s.event===previous||previous===-1)return
+ const cue=paAnnouncement(previous,s.event,s.news)
+ if(!cue)return
+ notice('Громкая связь  /  '+s.news,Math.max(6200,(voiceDurationMs(cue)??0)+600))
+ playPublicAddress(cue)
 }
 function playPairArrival(){
  if(!room||!pairReady())return
@@ -202,8 +266,10 @@ function leaveSession(){
  lanRequest?.abort();lanRequest=undefined
  sharedInteriorStamps.reset()
  checkpointInspection.reset()
- stopVoice()
+ stopPublicAddress();stopVoice()
  cutsceneSession.reset()
+ alarmHost=new BaseAlarmHost();alarmState=undefined
+ if(screen.dataset.sceneOwner==='alarm')delete screen.dataset.sceneOwner
  resetSharedDialogue()
  save();activityLastRead.clear();clearTimeout(guestSyncTimer);guestSyncTimer=0
  const previous=room;room=undefined;previous?.close()
@@ -246,7 +312,7 @@ function settings(focus='close'){
  <p><label><input type="checkbox" id="pointerCapture" aria-describedby="pointer-help"${captureCursor?' checked':''}> Захватывать курсор в игре</label></p>
  <p id="pointer-help" class="fine">Без захвата: удерживайте кнопку мыши или используйте стрелки для обзора.</p>
  <h3>Озвучка</h3>
- <p><label><input id="voiceEnabled" type="checkbox"${voice.enabled?' checked':''}> Голоса персонажей</label></p>
+ <p><label><input id="voiceEnabled" type="checkbox"${voice.enabled?' checked':''}> Голоса персонажей и громкая связь</label></p>
  <div class="ledger"><div><label for="voiceVolume"><b>Громкость голосов</b></label><input id="voiceVolume" type="range" min="0" max="100" step="5" value="${Math.round(voice.volume*100)}"></div></div>
  <div class="actions">${btn('voicePreview','Проверить голос','sound')}${btn('voiceStop','Остановить озвучку','mute','quiet')}</div>
  <p class="fine">Настройки действуют только на этом устройстве. Текст реплик всегда виден.</p>
@@ -320,7 +386,7 @@ function progress(oldRank:number,serial:number,jobCount:number,previousLog:strin
 }
 function send(a:Action){
  if(!pairReady()){notice('Для продолжения нужен напарник.');return false}
- if(cutsceneIsActive())return false
+ if(cutsceneIsActive()||alarmIsActive())return false
  if(sharedDialogueIsVoting()||requiresSharedVote(s,a)){
   notice('Это действие требует общего решения.');return false
  }
@@ -428,6 +494,7 @@ function launch(id:number){
  })
 }
 function action(value:string){
+ if(mode==='alarm'){alarmAction(value);return}
  if(cutsceneIsActive())return
  if(value.startsWith('shared:')){sharedDialogueAction(value);return}
  sound.start();sound.noise('click')
@@ -535,6 +602,15 @@ window.addEventListener('keydown',e=>{
  if(code==='Enter'&&mode==='chat'){e.preventDefault();writeChat();return}
  if(code==='Enter'&&mode==='lobby'&&e.target instanceof HTMLInputElement&&e.target.id==='code'){e.preventDefault();connect('join');return}
  if(mode==='shared-dialogue'){sharedDialogueKey(e);return}
+ if(mode==='alarm'){
+  if(code==='Tab')wrapPauseTab(screen,e)
+  if(code==='Escape'&&!e.repeat){e.preventDefault();alarmAction('close')}
+  if(/^(Digit|Numpad)[1-3]$/.test(code)&&!e.repeat){
+   const value='alarm:'+(Number(code.at(-1))-1)
+   if(screen.querySelector(`button[data-a="${value}"]`)){e.preventDefault();alarmAction(value)}
+  }
+  return
+ }
  if(code==='Escape'&&!e.repeat){
   if(mode==='pause'||mode==='options')e.preventDefault()
   if(mode&&mode!=='menu')close()
@@ -557,6 +633,7 @@ window.addEventListener('keydown',e=>{
  }
  keys.add(code)
  switch(code){
+ case 'KeyG':if(pairReady()&&byAlarmDesk(p)&&!s.medals.includes(ALARM_BADGE)){sound.start();alarmSend({op:'offer'})}break
  case 'KeyB':radioReport();break
  case 'KeyV':program();break
  case 'KeyE':interact();break
@@ -598,7 +675,7 @@ document.addEventListener('pointerlockchange',()=>{
  if(captureCursor&&playing&&!mode&&!cutsceneIsActive()&&document.hasFocus())pause()
 })
 window.addEventListener('blur',()=>{keys.clear();dragging=false;save();if(!mode&&playing&&!coop)pause()})
-window.addEventListener('pagehide',()=>{stopVoice();save();room?.close()})
+window.addEventListener('pagehide',()=>{stopPublicAddress();stopVoice();save();room?.close()})
 window.addEventListener('pageshow',e=>{if(e.persisted&&coop)home()})
 const held=(name:string)=>Number(keys.has(name))
 let height=0,velocity=0,nextStep=0
@@ -618,10 +695,16 @@ function move(dt:number,t:number){
  p.eye=(crouch?1.119:p.slot%2?1.592:1.689)+height
  if(t>nextStep&&p.walk&&!height){sound.noise('step');nextStep=t+(p.sprint?.28:.395)}
 }
+const npcAmbient=createNpcAmbient()
 let last=0,lastPaint=0,lastSave=0
 function frame(ms:number){
  const t=ms/1000,dt=Math.min(.13,t-last);last=t
  if(!guest&&coop)cutsceneSession.tick(ms,s.serial,cutscenePair(),!mode&&!sharedDialogueIsVoting()&&screen.dataset.sceneOwner!=='dialogue')
+ if(!guest&&room)alarmPublish(alarmHost.tick(ms))
+ if(mode==='alarm'){
+  const clock=document.getElementById('alarm-clock'),text=Math.max(0,Math.ceil((alarmClock-ms)/1000))+' с'
+  if(clock&&clock.textContent!==text)clock.textContent=text
+ }
  const scenePlaying=cutsceneIsActive()
  if(!guest&&room&&sharedHost.expire(ms))publishSharedDialogue()
  if(playing){
@@ -632,13 +715,13 @@ function frame(ms:number){
    lastVisit=t;send({type:'visit',rank:s.rank,key:check});notice('Пункт пройден • '+places[check].name,1600)
   }
   if(guest&&t-lastPing>3&&ms-touched<4000){room?.send({kind:'active'});lastPing=t}
-  if(!guest&&pairReady()&&!scenePlaying&&!sharedDialogueIsVoting()){
+  if(!guest&&pairReady()&&!scenePlaying&&!alarmIsActive()&&!sharedDialogueIsVoting()){
    const prevReport=reportId(s)
    const event=s.event
    const before=[s.rank,s.serial,s.jobs.length,s.log[0]] as const
    tick(s,dt,p,target,ms-touched<30000)
    if(reportId(s)>=0&&reportId(s)!==prevReport)notice('Входящий рапорт • B',3000)
-   if(s.event!==event&&event!==-1)notice('Громкая связь  /  '+s.news,6200)
+   announcePublicAddress(event)
    if(before[1]!==s.serial||s.jobs.length!==before[2])progress(...before)
   }
   if(room&&t-netLast>=.065){
@@ -648,14 +731,27 @@ function frame(ms:number){
   }
   if(t>lastSave+5){lastSave=t;save()}
  }
+ // Passing NPC chatter is local ambience; the authoritative state stays untouched.
+ const ambient=npcAmbient(s,p,ms,playing&&pairReady()&&!scenePlaying&&!mode&&!sharedDialogueIsVoting(),target)
+ if(ambient){
+  notice(ambient.name+' • '+ambient.text,Math.max(4100,(voiceDurationMs(ambient)??0)+350))
+  const speech={...ambient,caption:ambient.text}
+  if(hasVoiceClip(speech))playVoice(speech)
+ }
  const interiorEnabled=!guest&&pairReady()&&!scenePlaying&&!mode&&!sharedDialogueIsVoting()
  checkpointNotice(checkpointInspection.tick({host:p,remotes,enabled:interiorEnabled}))
  const stamp=sharedInteriorStamps.tick({host:p,remotes,rank:s.rank,now:ms,enabled:interiorEnabled})
  if(stamp){announceRoomNote(stamp);room?.send({kind:'note',text:stamp},1)}
- view.draw(t,dt,s,p,remotes,!playing&&!scenePlaying,target,cutsceneOverlay.camera(ms))
+ view.draw(t,dt,s,p,remotes,!playing&&!scenePlaying,target,cutsceneOverlay.camera(ms),scenePlaying)
  if(t>lastPaint+.065){
   lastPaint=t
-  if(playing&&!mode&&!scenePlaying)updateHud(s,p,remotes,view,coop,doorPin.guide(p,s.rank),declinedSharedErrand)
+  if(playing&&!mode&&!scenePlaying){
+   updateHud(s,p,remotes,view,coop,doorPin.guide(p,s.rank),declinedSharedErrand)
+   const hint=byId('alarm-hint')
+   if(pairReady()&&!s.medals.includes(ALARM_BADGE)&&byAlarmDesk(p)){
+    if(!hint)byId('mission').insertAdjacentHTML('beforeend','<div id="alarm-hint" class="serviceLine">'+key('G')+' Бумажная тревога · вдвоём</div>')
+   }else hint?.remove()
+  }
   else if(mode==='map')refreshChart()
   else if(mode==='orders'||mode==='journal')for(const el of screen.querySelectorAll<HTMLElement>('[data-job]'))el.textContent=phase(s,+el.dataset.job!)
   if(mode==='watch'||mode==='journal'){
@@ -837,7 +933,10 @@ function connect(which:string){
   },
   left(id){
    if(id===1){sharedInteriorStamps.interrupt();checkpointInspection.interrupt()}
-   if(id===1)cutsceneSession.disconnect(true,s.serial,performance.now())
+   if(id===1){
+    cutsceneSession.disconnect(true,s.serial,performance.now())
+    const ended=alarmHost.stop(performance.now());if(ended)alarmShow(ended)
+   }
    remotes=remotes.filter(r=>r.avatar.slot!==id)
    const canceled=id===1&&onSharedDialogueGuestLeft()
    save()
@@ -939,7 +1038,7 @@ function receiveSharedDialogue(id:number,msg:ResidentSceneWire){
 }
 function handleSharedDialogue(seat:Seat,input:SharedDialogueInput){
  if(!room||guest||!pairReady())return
- if(cutsceneIsActive()){
+ if(cutsceneIsActive()||alarmIsActive()){
   if(input.kind==='dialogue-open')tellDialogue(seat,'Дождитесь окончания общей сцены.')
   return
  }
@@ -974,7 +1073,7 @@ function handleSharedDialogue(seat:Seat,input:SharedDialogueInput){
    return true
   }
   const before=[s.rank,s.serial,s.jobs.length,s.log[0]] as const
-  if(!action||!apply(s,action,seat))return false
+  if(!action||!applySharedDecision(s,action,seat))return false
   progress(...before);save();broadcast(true)
   return true
  }))return
@@ -1046,6 +1145,11 @@ function broadcast(full:boolean){
 
 function receive(id:number,msg:Packet){
  if(!msg||typeof msg!=='object'||!room||!coop)return
+ if(msg.kind==='alarm-input'){if(!guest&&id===1)alarmHandle(1,msg.input);return}
+ if(msg.kind==='alarm-state'){
+  if(guest&&id===0&&pairReady()&&alarmPacketState(msg.state)&&newerAlarmState(alarmState,msg.state))alarmShow(msg.state)
+  return
+ }
  if((msg.kind==='scene-input'||msg.kind==='scene-state')&&msg.channel==='cutscene'){
   cutsceneSession.receive(id,msg,guest?1:0,cutscenePair(),performance.now());return
  }
@@ -1069,10 +1173,10 @@ function receive(id:number,msg:Packet){
   if(msg.state&&msg.state.version===1&&msg.state.soldiers?.length===people.length){
    const before=[s.rank,s.serial,s.jobs.length,s.log[0]] as const
    const event=s.event
-   const oldScore=s.service.score,oldPass=s.service.certified
+   const oldScore=s.service.score,oldPass=s.service.certified,oldCredit=s.service.sharedCredit
    const oldErrand=s.rankErrand?.choice
    s=msg.state
-   if(mode==='watch'&&(before[0]!==s.rank||oldScore!==s.service.score||oldPass!==s.service.certified))program()
+   if(mode==='watch'&&(before[0]!==s.rank||oldScore!==s.service.score||oldPass!==s.service.certified||oldCredit!==s.service.sharedCredit))program()
    if(mode==='journal'&&(oldPass!==s.service.certified||oldErrand!==s.rankErrand?.choice)&&before[1]===s.serial)refreshJournal()
    if(playing&&!oldPass&&s.service.certified)notice('Смена сдана. Выполни последнее задание.')
    if(!playing){
@@ -1086,7 +1190,7 @@ function receive(id:number,msg:Packet){
     if(sharedDialogue.scene)renderSharedDialogue()
     else playPairArrival()
    }else{
-    if(event!==s.event&&event!==-1)notice('Громкая связь  /  '+s.news,6200)
+    announcePublicAddress(event)
     if(s.serial!==before[1]&&mode==='manual')close()
     progress(...before)
    }
@@ -1099,7 +1203,7 @@ function receive(id:number,msg:Packet){
   if(msg.kind==='move'&&validAvatar(msg.avatar,id))actor.avatar=msg.avatar
   if(msg.kind==='act'){
    const a=msg.action
-   if(!pairReady()||!a||typeof a!=='object'||cutsceneIsActive()||sharedDialogueIsVoting()||requiresSharedVote(s,a))return
+   if(!pairReady()||!a||typeof a!=='object'||cutsceneIsActive()||alarmIsActive()||sharedDialogueIsVoting()||requiresSharedVote(s,a))return
    if('id' in a&&!Number.isSafeInteger(a.id))return
    if(a.type==='order'&&(!Array.isArray(a.crew)||a.crew.length>19||!a.crew.every(Number.isSafeInteger)||a.decree!==undefined&&(!Number.isInteger(a.decree)||!decrees[a.decree])))return
    if(a.type==='cancel'&&!Number.isSafeInteger(a.index))return

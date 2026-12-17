@@ -1,5 +1,5 @@
 import type {SharedDialogueSnapshot} from './shared-dialogue.ts'
-import {captionVoiceCue,npcVoiceCue} from './voice.ts'
+import {captionVoiceCue,npcPlaybackCue,npcVoiceCue} from './voice.ts'
 import type {VoiceCue} from './voice-player.ts'
 
 export const sharedDialogueCaptions={
@@ -18,6 +18,7 @@ export function sharedDialogueCue(scene:SharedDialogueSnapshot):SharedDialogueVo
   ?npcVoiceCue(scene.npc,caption)
   :captionVoiceCue('narrator',caption)
  if(exact)return {...exact,eventId}
+ if(scene.source==='talk'&&scene.npc!==undefined&&npcPlaybackCue(scene.npc,caption))return {eventId,npc:scene.npc,caption}
  if(scene.phase==='resolved')return {eventId,speakerId:'narrator',lineId:'shared-ballot-resolved'}
  if(scene.source==='report')return {eventId,speakerId:'narrator',lineId:'shared-report-open'}
  if(scene.npc!==undefined)return {eventId,npc:scene.npc,caption:scene.prompt}

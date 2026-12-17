@@ -1,4 +1,4 @@
-export type VoiceCue={speakerId:string,lineId:string,eventId?:string}
+export type VoiceCue={speakerId:string,lineId:string,eventId?:string,caption?:string}
 export type VoicePrefs={enabled:boolean,volume:number}
 type Stop=()=>void
 type VoiceOutput={

@@ -4,7 +4,7 @@ import {once} from 'node:events'
 import {WebSocket} from 'ws'
 import {createGameServer} from '../server.mjs'
 import {Room} from '../src/net.ts'
-import {cutscenes,cutsceneIds,shotCamera} from '../src/cutscene-content.ts'
+import {choiceCamera,cutscenes,cutsceneIds,npcVisibleInFrame,shotCamera} from '../src/cutscene-content.ts'
 import {cutsceneAt,CutsceneClock,CutsceneHost,CHOICE_WINDOW_MS,OPTIONAL_READY_WINDOW_MS,READY_WINDOW_MS,acceptCutsceneVersion,emptyCutsceneVersion,
  isCutsceneSnapshot,isCutsceneInput,cutsceneFrame} from '../src/cutscene.ts'
 import {CutsceneSession} from '../src/cutscene-session.ts'
@@ -125,7 +125,7 @@ test('arrival jitter never rewinds the camera and projection cannot advance the 
  assert.equal(clock.elapsed(9000),0)
 })
 
-test('seven story milestones use real map anchors, unique subtitle IDs, and a stable reduced-motion camera',()=>{
+test('nine story milestones use real map anchors, unique subtitle IDs, and a stable reduced-motion camera',()=>{
  const voices=new Set()
  for(const id of cutsceneIds){
   const data=cutscenes[id]
@@ -159,7 +159,24 @@ test('seven story milestones use real map anchors, unique subtitle IDs, and a st
    }
   }
  }
- assert.equal(voices.size,26)
+ assert.equal(voices.size,32)
+})
+
+test('synchronized scene frames draw only the active cast and restore normal visibility without holding state',()=>{
+ for(const scene of Object.values(cutscenes)){
+  const choice=choiceCamera(scene)
+  assert.ok(choice.actor,'the silent choice frame keeps its performer')
+  assert.equal(choice.actor.still,true)
+  const rendered=shot=>Array.from({length:20},(_,id)=>npcVisibleInFrame(true,shot?.actor?.id,id,true))
+  assert.equal(rendered(undefined).filter(Boolean).length,0,'ready / wide frames hide ambient actors')
+  assert.deepEqual(rendered(choice).flatMap((visible,id)=>visible?[id]:[]),[choice.actor.id])
+  for(const beat of [...scene.beats,...scene.outcomes]){
+   const camera=shotCamera(beat.shot,.5,false,beat.line,beat.ms)
+   assert.equal(rendered(camera).filter(Boolean).length,camera.actor?1:0)
+  }
+  assert.equal(npcVisibleInFrame(false,undefined,3,true),true,'scene ending immediately restores normal rendering')
+  assert.equal(npcVisibleInFrame(false,undefined,3,false),false,'normal distance/menu culling is preserved')
+ }
 })
 
 test('actual LAN Room clients view the same takes/choices, can skip only together, and reconnect with a fresh ID',{timeout:8000},async t=>{
@@ -278,11 +295,11 @@ test('actual LAN Room clients view the same takes/choices, can skip only togethe
  holdInputs=false
  const visitor=await create(host.room.code)
  await waitFor(()=>paired,'guest after local exit')
- for(const sceneId of ['laundry','kettle']){
+ for(const sceneId of ['laundry','kettle','form-stamp-duo','tea-ledger-duo']){
   const data=cutscenes[sceneId]
   assert.equal(data.optional,true)
   assert.equal(data.beats.filter(beat=>beat.line).length+data.outcomes.filter(beat=>beat.line).length,3)
-  assert(Math.max(...data.outcomes.map(beat=>beat.ms))+data.beats.reduce((ms,beat)=>ms+beat.ms,0)<=17000)
+  assert(Math.max(...data.outcomes.map(beat=>beat.ms))+data.beats.reduce((ms,beat)=>ms+beat.ms,0)<=18000)
   const serial=data.atSerial
   const offer=()=>{
    host.session.queue(serial)
@@ -314,12 +331,16 @@ test('actual LAN Room clients view the same takes/choices, can skip only togethe
   await waitFor(()=>visitor.snapshot?.phase==='playing','complete vignette started')
   for(const beat of data.beats){
    assert.deepEqual(cutsceneFrame(visitor.snapshot),beat)
+   const hostShot=shotCamera(cutsceneFrame(host.snapshot).shot,.5,true,cutsceneFrame(host.snapshot).line)
+   const guestShot=shotCamera(cutsceneFrame(visitor.snapshot).shot,.5,true,cutsceneFrame(visitor.snapshot).line)
+   assert.equal(hostShot.actor?.id,guestShot.actor?.id,'both local clients keep the same active actor')
    const step=host.snapshot.step
    host.session.tick(now+=beat.ms,serial,paired,true)
    await waitFor(()=>visitor.snapshot?.step>step,'vignette next beat')
   }
   assert.equal(visitor.snapshot.phase,'choice')
-  const pick=sceneId==='laundry'?0:1
+  assert.equal(choiceCamera(cutscenes[host.snapshot.sceneId]).actor.id,choiceCamera(cutscenes[visitor.snapshot.sceneId]).actor.id)
+  const pick=sceneId==='laundry'||sceneId==='form-stamp-duo'?0:1
   host.session.submit(command(host.snapshot,'cutscene-choice',pick),0,++now)
   await waitFor(()=>visitor.snapshot?.vote.votes[0]===pick,'vignette host vote')
   visitor.session.submit(command(visitor.snapshot,'cutscene-choice',pick),1,++now)
@@ -328,5 +349,7 @@ test('actual LAN Room clients view the same takes/choices, can skip only togethe
   assert.deepEqual(cutsceneFrame(visitor.snapshot),data.outcomes[pick])
   host.session.tick(now+=data.outcomes[pick].ms,serial,paired,true)
   await waitFor(()=>!visitor.session.active&&visitor.ended==='finished','vignette fully finished')
+  assert.equal(npcVisibleInFrame(host.session.active,undefined,3,true),true)
+  assert.equal(npcVisibleInFrame(visitor.session.active,undefined,3,true),true)
  }
 })

@@ -1,3 +1,4 @@
+import {PA_CAPTIONS,PA_IDS} from '../src/pa-content.ts'
 import {existsSync} from 'node:fs'
 import {resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
@@ -61,6 +62,8 @@ line('narrator','voice-preview','Проверка голоса. Громкост
 line('narrator','shared-report-open','Внимание. Поступил общий рапорт. Выберите решение.')
 line('narrator','shared-ballot-resolved','Решение принято.')
 
+for(const [i,text] of PA_CAPTIONS.entries())line('pa','pa.'+PA_IDS[i],text)
+
 const path=resolve(process.argv[2]??'src/cutscene-content.ts')
 if(existsSync(path)){
  const {cutscenes}=await import(pathToFileURL(path))
@@ -70,10 +73,16 @@ if(existsSync(path)){
   }
  }
 }
+const lifePath=resolve(process.argv[3]??'src/npc-life-catalog.ts')
+if(existsSync(lifePath)){
+ const {npcLifeVoiceLines}=await import(pathToFileURL(lifePath))
+ // Ship one complete, fixed two-line episode per rank; other variants are captions/local synthesis.
+ for(const row of npcLifeVoiceLines())if(/^life-r\d+-1-/.test(row.lineId))record(row.speakerId,row.lineId,row.text)
+}
 const keys=new Set(),captionKeys=new Set()
 for(const clip of raw){
  const key=clip.speakerId+'/'+clip.lineId
- if(!/^(npc-\d+|narrator)\/[a-z\d][a-z\d.-]*$/.test(key)||keys.has(key))throw Error('Invalid or duplicate key: '+key)
+ if(!/^(npc-\d+|narrator|pa)\/[a-z\d][a-z\d.-]*$/.test(key)||keys.has(key))throw Error('Invalid or duplicate key: '+key)
  keys.add(key)
  if(clip.dialogue){
   clip.dialogueKey=dialogueVoiceKey(clip.speakerId,clip.text)

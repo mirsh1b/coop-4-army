@@ -4,7 +4,7 @@ export type Vec3=[number,number,number]
 export type CutsceneShot={anchor:string;from:Vec3;to:Vec3;look:Vec3;fov:number;mark?:Vec3}
 export type CutsceneLine={id:string;speakerId:`npc-${number}`|'narrator';speaker:string;text:string}
 export type CutsceneBeat={ms:number;shot:CutsceneShot;line?:CutsceneLine}
-export type CutsceneId='gate'|'canteen'|'ledger'|'keys'|'quiet'|'laundry'|'kettle'
+export type CutsceneId='gate'|'canteen'|'ledger'|'keys'|'quiet'|'laundry'|'kettle'|'form-stamp-duo'|'tea-ledger-duo'
 export type CutsceneDefinition={
  atSerial:number;title:string;location:string;optional?:true;
  beats:CutsceneBeat[];
@@ -137,6 +137,30 @@ export const cutscenes:Record<CutsceneId,CutsceneDefinition>={
    beat(7600,kettleReverse,voice('kettle','split','npc-12','Синичкина','По полстакана. Снабжение просило округлить до полного, но я ему не сказала.')),
   ],
  },
+ 'form-stamp-duo':{
+  atSerial:3,title:'Печать на честном слове',location:'КПП',optional:true,
+  beats:[
+   beat(1650,gateWide),
+   beat(8400,gateNear,voice('form-stamp-duo','ink','npc-0','Криворучко','Чернила кончились, а печать требует уважения. Кто из вас сегодня ответственен за эту хрень?')),
+  ],
+  choice:{prompt:'Как вы вдвоём заверите лист?',options:['Оставить пустое место','Заверить при двух свидетелях'],shot:gateNear},
+  outcomes:[
+   beat(7500,gateNear,voice('form-stamp-duo','paper','npc-0','Криворучко','Оставим пустое место. Пусть отсутствие печати впервые оформят письменно.')),
+   beat(7500,gateReply,voice('form-stamp-duo','stamp','npc-3','Пупкин','Я кашлянул в графу, где нужна печать. Слышали оба, значит, заверено.')),
+  ],
+ },
+ 'tea-ledger-duo':{
+  atSerial:18,title:'Кружка идёт по описи',location:'Двор у столовой',optional:true,
+  beats:[
+   beat(1650,canteenWide),
+   beat(8000,canteenNear,voice('tea-ledger-duo','mug','npc-16','Чайников','Одна кружка на двоих. Сука, наконец снабжение придумало командную работу.')),
+  ],
+  choice:{prompt:'Как вдвоём закрыть вопрос с кружкой?',options:['Долить воды и разделить чай','Посмотреть, что написано в описи'],shot:canteenNear},
+  outcomes:[
+   beat(8000,canteenNear,voice('tea-ledger-duo','water','npc-16','Чайников','Дольём кипятка. По документам это чай, а по вкусу сверим показания вдвоём.')),
+   beat(7600,canteenSide,voice('tea-ledger-duo','receipt','npc-12','Синичкина','Кружка по описи целая. Ручку я вынесла в приложение, ей так спокойнее.')),
+  ],
+ },
 }
 
 export const cutsceneIds=Object.keys(cutscenes) as CutsceneId[]
@@ -166,4 +190,19 @@ export function shotCamera(s:CutsceneShot,ratio:number,reducedMotion=false,line?
    seconds:reducedMotion?0:p*beatMs/1000,walking:moving,still:reducedMotion}
  }
  return camera
+}
+
+
+export function choiceCamera(scene:CutsceneDefinition,reducedMotion=false){
+ const shot=scene.choice.shot
+ const cast=scene.beats.find(beat=>beat.shot===shot&&beat.line)?.line
+  ??scene.beats.find(beat=>beat.shot.anchor===shot.anchor&&beat.line)?.line
+  ??scene.beats.find(beat=>beat.line)?.line
+ const camera=shotCamera(shot,.55,reducedMotion,cast)
+ if(camera.actor)camera.actor={...camera.actor,seconds:0,walking:false,still:true}
+ return camera
+}
+
+export function npcVisibleInFrame(cinematic:boolean,actorId:number|undefined,npcId:number,visibleNormally:boolean){
+ return cinematic?actorId===npcId:visibleNormally
 }

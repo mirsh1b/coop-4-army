@@ -22,7 +22,7 @@ export const stations=['statue','sport','heat','garage','forest','bench','flag',
 export function newService(){
  return {resolved:-1,report:0,time:0,wins:activities.map(()=>0),tokens:[0,0,0,0],certified:false,patrol:[] as string[],score:0}
 }
-export type Service=ReturnType<typeof newService>
+export type Service=ReturnType<typeof newService>&{sharedCredit?:number}
 type Base={rank:number,service:Service}
 export function reportId(s:Base){
  const period=Math.floor(s.service.time/53)
@@ -33,9 +33,27 @@ export function timeText(t:number){
  const n=Math.ceil(Math.max(t,0));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')
 }
 export function quota(rank:number,id:number){
- return id===1?2:id===11?4:id===7||id===12?3:id===9?4:id===4?4:id===10?5:rank>4?5:4
+ return id===1?2:id===7||id===12||id===11||id===9||id===4?3:id===10||rank>4?4:3
 }
-export function passed(s:Base){return courses[s.rank-1].filter(id=>s.service.wins[id]>=quota(s.rank,id)).length}
+export function courseCredits(s:Base,id:number){
+ return s.service.wins[id]+(s.service.sharedCredit===id&&s.rank<10&&id!==1?1:0)
+}
+/** An actual shared result may replace one repetition, but never a whole course or active time. */
+export function sharedCreditCandidate(s:Base){
+ if(s.rank<1||s.rank>=10||s.service.certified||s.service.sharedCredit!==undefined)return undefined
+ let id:number|undefined,left=0
+ for(const course of courses[s.rank-1]){
+  const need=quota(s.rank,course)-courseCredits(s,course)
+  if(course!==1&&need>left){id=course;left=need}
+ }
+ return id
+}
+export function creditSharedService(s:Base){
+ const id=sharedCreditCandidate(s)
+ if(id!==undefined)s.service.sharedCredit=id
+ return id
+}
+export function passed(s:Base){return courses[s.rank-1].filter(id=>courseCredits(s,id)>=quota(s.rank,id)).length}
 export function qualified(s:Base){return passed(s)===3&&remaining(s)===0}
 export function catalog(rank:number){
  return [...new Set(courses.slice(0,rank).reverse().flat())]

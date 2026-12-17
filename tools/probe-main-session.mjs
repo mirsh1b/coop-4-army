@@ -52,6 +52,7 @@ async function runClient(role,address){
    parts.set(this.id,owned)
   }
   get innerHTML(){return this._html}
+  insertAdjacentHTML(where,html){assert.equal(where,'beforeend');this.innerHTML+=html}
   get ownerDocument(){return document}
   getContext(){return brush}
   setAttribute(key,v){this.attrs.set(key,String(v))}

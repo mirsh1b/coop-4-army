@@ -1,13 +1,21 @@
 import {people} from './content.ts'
 import {incidents} from './jokes.ts'
-import {reportId} from './service.ts'
+import {creditSharedService,reportId} from './service.ts'
 import {availableErrandChoices,currentRankErrand,errandChoiceText} from './rank-errands.ts'
-import {cur,type Action,type State} from './sim.ts'
+import {apply,cur,type Action,type State} from './sim.ts'
 import {lines} from './talk.ts'
 import type {SharedDialogueDraft,SharedDialogueInput} from './shared-dialogue.ts'
 
 export function requiresSharedVote(state:State,action:Action){
  return action.type==='bond'||action.type==='report'||action.type==='routine'||action.type==='advance'&&cur(state)?.kind==='talk'
+}
+/** Only the host's resolved two-seat ballot uses this; ordinary sends cannot claim a story credit. */
+export function applySharedDecision(state:State,action:Action,seat:0|1){
+ const rank=state.rank
+ const assisted=action.type==='report'||action.type==='routine'||action.type==='advance'&&cur(state)?.kind==='talk'
+ if(!requiresSharedVote(state,action)||!apply(state,action,seat))return false
+ if(assisted&&state.rank===rank)creditSharedService(state)
+ return true
 }
 type Opening=Extract<SharedDialogueInput,{kind:'dialogue-open'}>
 type Preparation=

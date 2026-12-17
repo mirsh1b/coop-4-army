@@ -1,5 +1,5 @@
 import {esc} from './design.ts'
-import {courses,passed,qualified,remaining} from './service.ts'
+import {activities,courses,passed,qualified,remaining,sharedCreditCandidate} from './service.ts'
 import {cur,currentJob,type State} from './sim.ts'
 
 export function currentGoal(s:State){
@@ -17,15 +17,19 @@ export function currentGoal(s:State){
  const hint=onDuty?status:activeOrder?'Приказ выполняется. Дождись доклада.':
   task?.detail||'Часть под твоим началом. Открывай Q, чтобы отдавать приказы.'
  const title=task?.title||'Свободная служба'
- const key=[s.rank,s.step,Number(s.service.certified),Number(activeOrder),count,Number(remaining(s)===0)].join(':')
- return {title,hint,status,total,count,canSubmit,key}
+ const credited=s.service.sharedCredit
+ const candidate=sharedCreditCandidate(s)
+ const shared=total&&!s.service.certified?(credited!==undefined&&activities[credited]?'За общее решение зачтён один повтор: «'+activities[credited][0]+'».':
+  candidate!==undefined?'Одно совместное сюжетное решение, рапорт или поручение засчитывает один повтор норматива. Активное время не сокращается.':''):''
+ const key=[s.rank,s.step,Number(s.service.certified),Number(activeOrder),count,Number(remaining(s)===0),credited??'',Number(!!shared)].join(':')
+ return {title,hint,status,total,count,canSubmit,key,shared}
 }
 
 function goalBody(goal:ReturnType<typeof currentGoal>){
  const progress=goal.total?`<b>Нормативы: ${goal.count}/${goal.total}</b><progress aria-label="Выполнено нормативов" max="${goal.total}" value="${goal.count}"></progress>`:
   `<b>Зачётов: ${goal.count}</b>`
  return `<div class="goalHead"><strong>${esc(goal.title)}</strong><div class="goalProgress">${progress}</div></div>
- <p>${esc(goal.hint)}</p>${goal.status&&goal.status!==goal.hint?`<p class="goalStatus">${esc(goal.status)}</p>`:''}`
+ <p>${esc(goal.hint)}</p>${goal.status&&goal.status!==goal.hint?`<p class="goalStatus">${esc(goal.status)}</p>`:''}${goal.shared?`<p class="fine">${esc(goal.shared)}</p>`:''}`
 }
 
 export function goalCard(s:State){

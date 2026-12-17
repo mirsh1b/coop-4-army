@@ -1,8 +1,10 @@
+import {PA_CAPTIONS} from './pa-content.ts'
 import {catalog,credit,reportId,newService,patrolRoute,qualified,type Service} from './service.ts'
 import {ranks,people,chapters,decrees,type Task} from './content.ts'
 import {incidents} from './jokes.ts'
 import {dist,places,pt,route,clamp,clock,line,type Point} from './map.ts'
 import {rankRoutine,routinePhaseLabel,type RoutinePlan} from './rank-routine.ts'
+import {npcOrderDelay} from './npc-life.ts'
 import {errandWindow,planRankErrand,rankErrandStops,settleRankErrand,type ErrandChoice,type RankErrandState} from './rank-errands.ts'
 
 export type Soldier=Point & {
@@ -217,7 +219,8 @@ export function apply(s:State,a:Action,issuer=0):boolean {
   if(s.stance==='bonus'&&s.rub<cost)return false
   if(s.stance==='bonus'){s.rub-=cost;s.rep=Math.min(100,s.rep+5);a.crew.forEach(id=>s.soldiers[id].trust++)}
   if(s.stance==='harsh'){s.anger++;s.rep=Math.max(0,s.rep-4);s.discipline=Math.min(100,s.discipline+3)}
-  const duration=Math.max(2,(side?7:4)+s.rank*.35-loyal*.72+(s.rep<25?3:0)-(side?a.crew.length*.6:0)-(s.stance==='harsh'?2.5:s.stance==='bonus'?1.5:0))
+  const motivation=side?npcOrderDelay(a.crew.map(i=>s.soldiers[i]),s.stance):0
+  const duration=Math.max(2,(side?7:4)+s.rank*.35-loyal*.72+(s.rep<25?3:0)-(side?a.crew.length*.6:0)-(s.stance==='harsh'?2.5:s.stance==='bonus'?1.5:0)+motivation)
   dispatch(s,{name,site,text,crew:[...a.crew],elapsed:0,duration,phase:'march',career:!side,issuer})
   return true}
  case 'replace':
@@ -268,20 +271,7 @@ export function apply(s:State,a:Action,issuer=0):boolean {
 }
 
 
-const notices=[
- 'Внимание! Проводится проверка громкоговорителя. Кто не слышит, поднимите руку.',
- 'Товарищи, найден правый сапог. Хозяину подойти к штабу на левой ноге.',
- 'Кабачков! Выйди из медпункта. У тебя уже вырезали аппендицит. Во вторник. Дважды.',
- 'На плацу забыли здравый смысл. Владелец, блядь, отзовись, он тут третий год лежит.',
- 'Срочное объявление. Срочность закончилась, пока искали микрофон. Разойдись.',
- 'Вчера в столовой видели мясо. Свидетелям явиться в санчасть для коллективного освидетельствования.',
- 'Приказ о запрете слухов отменяется. По слухам.',
- 'Пропал кот. Особые приметы — на кличку не отзывается, на командование плюёт. Очень похож на прапорщика.',
- 'Кто подписал у дежурного мою фотографию «До приёма таблеток»? Зайдите, суки. Покажу после.',
- 'Внимание. Прапорщик просит вернуть пропавший инвентарь. Себе. Домой. Адрес у водителя.',
- 'В связи с нехваткой времени свободное время переносится на время вашего следующего свободного времени.',
- 'Согласно новому приказу, смех без причины приравнивается к сокрытию причины.'
-]
+
 function complete(s:State,j:Mission){
  for(const i of j.crew){release(s.soldiers[i]);s.soldiers[i].trust++}
  s.jobs.splice(s.jobs.indexOf(j),1)
@@ -311,7 +301,7 @@ export function tick(s:State,dt:number,player:Point,held=-1,onDuty=true,routineH
  if(s.minutes>=1440){s.day++;s.minutes-=1440}
  s.food=Math.max(0,s.food-dt*.077);s.energy=Math.max(0,s.energy-dt*.06);s.clean=Math.max(0,s.clean-dt*.045)
  const event=Math.floor((s.minutes+1440*s.day)/82)
- if(event!==s.event){s.event=event;s.news=notices[event%notices.length]}
+ if(event!==s.event){s.event=event;s.news=PA_CAPTIONS[event%PA_CAPTIONS.length]}
  const task=cur(s),focus=task?.kind==='talk'?Number(task.target):-1
  let errands:Map<number,RoutinePlan>|undefined
  if(errandWindow(s)){

@@ -8,7 +8,7 @@ import {clamp,dist,line,local,pt,roomAt,type Point} from './map.ts'
 import {INTERIOR_LAYOUT} from './interior-layout.ts'
 import type {State} from './sim.ts'
 import {WebGLStartupError} from './startup-recovery.ts'
-import type {CutsceneCamera} from './cutscene-content.ts'
+import {npcVisibleInFrame,type CutsceneCamera} from './cutscene-content.ts'
 export type Avatar=Point & {yaw:number,pitch:number,eye:number,walk:boolean,sprint:boolean,slot:number,tool:string}
 export type Remote={name:string,avatar:Avatar}
 export function cameraPoint(p:Point,yaw:number,forward:number,side=0){return pt(p.x-Math.sin(yaw)*forward+Math.cos(yaw)*side,p.z-Math.cos(yaw)*forward-Math.sin(yaw)*side)}
@@ -148,7 +148,7 @@ export class View {
   const m=bake(this.hands)!
   m.castShadow=false;m.receiveShadow=false
  }
- draw(t:number,dt:number,s:State,p:Avatar,remotes:Remote[],menu:boolean,target=-1,shot?:CutsceneCamera){
+ draw(t:number,dt:number,s:State,p:Avatar,remotes:Remote[],menu:boolean,target=-1,shot?:CutsceneCamera,cinematic=!!shot){
   const cam=this.camera
   this.menuModels.forEach(({root,pose},i)=>{
    root.visible=menu
@@ -193,15 +193,16 @@ export class View {
    this.equip(s,p);this.hands.position.set(.03*Math.sin(this.bob)*(p.walk?1:.1),-.061+(p.walk?.022*Math.cos(this.bob*2):.009*Math.sin(t*2)),0)
   }
   for(const [i,n] of s.soldiers.entries()){
-   const def=people[i]
+   const actor=shot?.actor?.id===i?shot.actor:undefined
+   const visible=npcVisibleInFrame(cinematic,shot?.actor?.id,i,cinematic?false:menu?i!==3:dist(p,n)<58)
    let h=this.actors[i]
+   if(!visible){if(h)h.root.visible=false;continue}
+   const def=people[i]
    if(!h||h.rank!==n.rank){
     h?.destroy()
     this.actors[i]=h=def.look==='cat'?cat(this.scene):human(this.scene,i,n.rank,def.female,def.look)
    }
-   const actor=shot?.actor?.id===i?shot.actor:undefined
-   h.root.visible=!!actor||(menu?i!==3:dist(shot?cam.position:p,n)<58)
-   if(!h.root.visible)continue
+   h.root.visible=true
    if(actor){
     h.root.position.set(...actor.position);h.root.rotation.y=actor.yaw
     h.pose(actor.seconds,actor.walking,actor.still||actor.walking?'idle':'speaking',.68)

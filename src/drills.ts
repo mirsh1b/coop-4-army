@@ -1,4 +1,4 @@
-import {activities,catalog,courses,duties,minutes,quota,remaining,timeText} from './service.ts'
+import {activities,catalog,courseCredits,courses,duties,minutes,quota,remaining,timeText} from './service.ts'
 import {currentGoal,goalCard} from './goal.ts'
 import {btn,esc} from './design.ts'
 import type {State} from './sim.ts'
@@ -18,7 +18,7 @@ export function watch(s:State){
  const k=s.rank-1,w=s.service,required=courses[k]
  const ready=currentGoal(s).canSubmit
  const activity=(id:number)=>{
-  const need=quota(s.rank,id),num=w.wins[id],main=required.includes(id)&&s.rank<10
+  const need=quota(s.rank,id),main=required.includes(id)&&s.rank<10,num=main?courseCredits(s,id):w.wins[id]
   const done=main&&num>=need
   return `<button class="course ${done?'checked':''}" data-a="exercise-${id}"><b>${activities[id][0]}</b>
   <span>${id===1&&w.patrol.length?'Пункт • '+places[w.patrol[0]].name:activities[id][1]}</span>

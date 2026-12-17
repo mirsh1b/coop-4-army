@@ -3,7 +3,9 @@ import type {Avatar} from './render.ts'
 import {names} from './content.ts'
 import type {ResidentSceneWire} from './shared-dialogue.ts'
 
-export type Packet=ResidentSceneWire|{kind:'active'}|{kind:'move',avatar:Avatar}|{kind:'act',action:Action}|{kind:'chat',text:string,slot?:number}|
+import type {AlarmPacket} from './base-alarm.ts'
+
+export type Packet=AlarmPacket|ResidentSceneWire|{kind:'active'}|{kind:'move',avatar:Avatar}|{kind:'act',action:Action}|{kind:'chat',text:string,slot?:number}|
  {kind:'sync',avatars:Avatar[],state?:State,actors?:[number,number,number,boolean,State['soldiers'][number]['mode']][]}|{kind:'note',text:string}
 export type NetMode='lan'
 export const LAN_VERSION=3

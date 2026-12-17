@@ -1,0 +1,12 @@
+.alarm-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border:2px solid #e7a63c;border-radius:4px;background:#281a12;color:#fff4d7;animation:alarm-in .25s ease-out}
+.alarm-banner span{white-space:nowrap;font-variant-numeric:tabular-nums}
+#alarm-hint{margin-top:5px;color:#ffe47d}
+@keyframes alarm-in{from{transform:translateY(-3px);opacity:.65}}
+@media(prefers-reduced-motion:reduce){.alarm-banner{animation:none}}
+
+.alarm-ducks{display:flex;gap:14px;justify-content:center;margin:.45rem 0 0;color:#d2bfa2}
+.alarm-ducks .saved{color:#7ed4a4}
+.alarm-ducks .rescue{color:#ffdc81}
+.alarm-ducks .rescue svg{animation:alarm-paper .48s ease-out both}
+@keyframes alarm-paper{from{transform:translateX(-12px) rotate(-13deg);opacity:.4}}
+@media(prefers-reduced-motion:reduce){.alarm-ducks .rescue svg{animation:none}}

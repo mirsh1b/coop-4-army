@@ -1,3 +1,4 @@
+import {localSpeechPath,startLocalSpeech} from './local-voice.ts'
 import {voiceAssets,voiceDialogue,voiceTimes} from './voice-assets.ts'
 import {dialogueVoiceKey} from './voice-key.ts'
 import {createVoicePlayer,type VoiceCue,type VoicePrefs} from './voice-player.ts'
@@ -24,6 +25,7 @@ function webAudio(){
    if(ctx.state!=='running')throw Error('Web Audio not running')
   },
   async start(path:string,signal:AbortSignal){
+   if(path.startsWith('local-ru:'))return signal.aborted?()=>{}:startLocalSpeech(path,level)
    if(!ctx||!gain)throw Error('Web Audio not ready')
    let buffer=cache.get(path)
    if(!buffer){
@@ -46,19 +48,27 @@ function webAudio(){
  }
 }
 
+function voicePath(cue:VoiceCue){
+ return voiceAssets[cue.speakerId+'/'+cue.lineId]??localSpeechPath(cue.speakerId,cue.caption)
+}
 let lastUnavailable=-Infinity
-const player=createVoicePlayer(webAudio(),cue=>voiceAssets[cue.speakerId+'/'+cue.lineId],savedPrefs(),()=>{
+const player=createVoicePlayer(webAudio(),voicePath,savedPrefs(),()=>{
  if(typeof window==='undefined'||performance.now()-lastUnavailable<5000)return
  lastUnavailable=performance.now()
  window.dispatchEvent(new Event('404-voice-unavailable'))
 })
 
-export const voiceUnlock=()=>player.unlock()
+// A PA bulletin never stops a conversation, and a conversation never cancels a bulletin.
+const paPlayer=createVoicePlayer(webAudio(),cue=>voiceAssets[cue.speakerId+'/'+cue.lineId],paPrefs(player.getPrefs()))
+function paPrefs(prefs:VoicePrefs):VoicePrefs{return {...prefs,volume:prefs.volume*.62}}
+export const playPublicAddress=(cue:VoiceCue)=>paPlayer.play(cue)
+export const stopPublicAddress=()=>paPlayer.stop()
+export const voiceUnlock=()=>{player.unlock();paPlayer.unlock()}
 export const stopVoice=()=>player.stop()
-export const silenceVoice=()=>player.silence()
+export const silenceVoice=()=>{player.silence();paPlayer.silence()}
 export const replayVoice=(expected?:VoiceCue)=>player.replay(expected)
-export const setVoiceVisible=(visible:boolean)=>player.setVisible(visible)
-export const hasVoiceClip=(cue:VoiceCue|undefined)=>!!cue&&!!voiceAssets[cue.speakerId+'/'+cue.lineId]
+export const setVoiceVisible=(visible:boolean)=>{player.setVisible(visible);paPlayer.setVisible(visible)}
+export const hasVoiceClip=(cue:VoiceCue|undefined)=>!!cue&&!!voicePath(cue)
 export const getVoicePrefs=()=>player.getPrefs()
 export function voiceDurationMs(cue:VoiceCue):number|undefined{return voiceTimes[cue.speakerId+'/'+cue.lineId]}
 export function captionVoiceCue(speakerId:string,text:string):VoiceCue|undefined{
@@ -66,9 +76,16 @@ export function captionVoiceCue(speakerId:string,text:string):VoiceCue|undefined
  return lineId?{speakerId,lineId}:undefined
 }
 export function npcVoiceCue(id:number,text:string):VoiceCue|undefined{return captionVoiceCue('npc-'+id,text)}
+export function npcPlaybackCue(id:number,text:string):VoiceCue|undefined{
+ const exact=npcVoiceCue(id,text)
+ if(exact)return exact
+ const cue={speakerId:'npc-'+id,lineId:'local-caption',caption:text}
+ if(voicePath(cue))return cue
+}
 export function playVoice(cue:VoiceCue){player.play(cue)}
 export function configureVoice(next:Partial<VoicePrefs>){
  const prefs=player.configure(next)
+ paPlayer.configure(paPrefs(prefs))
  try{localStorage.setItem(key,JSON.stringify(prefs))}catch{ /* Keep the setting for this run. */ }
  return prefs
 }
