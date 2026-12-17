@@ -21,3 +21,17 @@ export async function tryCopyInvite(clipboard:Pick<Clipboard,'writeText'>|undefi
  if(!clipboard)return false
  try{await clipboard.writeText(text);return true}catch{return false}
 }
+
+
+// A trusted click can still copy on the plain HTTP address supplied by Radmin.
+export function copySelectedInvite(
+ doc:Pick<Document,'execCommand'>,
+ field:Pick<HTMLInputElement,'focus'|'select'|'setSelectionRange'|'value'>,
+ restore?:Pick<HTMLElement,'focus'>
+){
+ field.focus({preventScroll:true});field.select();field.setSelectionRange(0,field.value.length)
+ try{
+  if(doc.execCommand?.('copy')===true){restore?.focus({preventScroll:true});return true}
+ }catch{ /* Keep the invite selected for manual copy. */ }
+ return false
+}

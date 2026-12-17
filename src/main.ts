@@ -26,7 +26,7 @@ import {atCheckpointDesk,checkpointInspection} from './checkpoint-inspection.ts'
 import {createInteriorVoiceCues} from './interior-voice.ts'
 import {Room,guestName,validAvatar,ROOM_CODE,ROOM_SEATS,type Packet,type RoomEndKind} from './net.ts'
 import {serverIsLan} from './lan-probe.ts'
-import {lobbyCopy,rosterAside,tryCopyInvite,type InviteKind} from './lobby-copy.ts'
+import {copySelectedInvite,lobbyCopy,rosterAside,tryCopyInvite,type InviteKind} from './lobby-copy.ts'
 import './lan-room.css'
 import {btn,esc,key,menu,mapDraw} from './design.ts'
 import {chartGoal} from './chart.ts'
@@ -456,6 +456,7 @@ function action(value:string){
  case 'checklan':void checkLan();break
  case 'rejoin':lobby();document.getElementById('code')?.focus();break
  case 'room':roomInfo();break
+ case 'pauseinvite':if(mode==='pause'&&room){roomInfo();void copyInvite('link')}break
  case 'connect':connect(k);break
  case 'abort':abortConnection();break
  case 'share':void copyInvite(k==='link'?'link':k==='address'?'address':'code');break
@@ -674,11 +675,12 @@ function frame(ms:number){
 }
 function readLanInvite(){
  const invite=location.hash.match(/^#lan=(.+)$/)
- if(!invite||!ROOM_CODE.test(invite[1])||!['menu','lobby','room-ended'].includes(mode))return false
- pending=invite[1]
+ const hostShortcut=location.hash==='#host'
+ if(!['menu','lobby','room-ended'].includes(mode)||!hostShortcut&&(!invite||!ROOM_CODE.test(invite[1])))return false
+ pending=hostShortcut?'':invite![1]
  history.replaceState(null,'',location.pathname+location.search)
  lobby()
- document.getElementById('code')?.focus()
+ if(!hostShortcut)document.getElementById('code')?.focus()
  return true
 }
 window.addEventListener('hashchange',()=>{
@@ -714,6 +716,7 @@ function lobby(){
  open('lobby',sheet('Совместная служба • LAN',`
  <p>Два игрока: ведущий и напарник. Здесь одна общая карьера. Игра идёт через сервер ведущего в вашей сети Radmin VPN.</p>
  <p class="fine">${lobbyCopy.greeting}</p>
+ ${location.hostname==='127.0.0.1'||location.hostname==='localhost'?'<p class="fine">Локальный режим. Для игры с другого ПК включите Radmin VPN, подключитесь к общей сети и перезапустите Start-404.cmd.</p>':''}
  <p role="status">${available?'Сервер LAN готов.':lanStatus==='checking'?'Проверяем сервер LAN…':'Сервер LAN не найден или версия сборки не совпадает. Запустите Start-404.cmd на ПК ведущего и откройте показанный адрес.'}</p>
  ${!available?btn('checklan','Проверить ещё раз','next'):''}
  ${available?`<h3>Ведущему</h3>
@@ -743,8 +746,8 @@ function roomInfo(){
  <label class="fine" for="invite-address">Полный адрес сервера</label><input id="invite-address" readonly type="text" value="${esc(room.address)}">
  <label class="fine" for="invite-code">Код комнаты</label><input id="invite-code" readonly type="text" value="${esc(room.code)}">
  <label class="fine" for="invite">Ссылка приглашения</label><input id="invite" readonly type="text" value="${esc(link)}">
- ${location.hostname==='127.0.0.1'||location.hostname==='localhost'?'<p class="fine">Этот адрес работает только на этом ПК. Для связи с другим ПК запустите сервер на собственном IPv4 из Radmin VPN.</p>':''}
- <div class="actions">${btn('share-link','Скопировать приглашение','paper',ready?'':'cta')}${btn('share-address','Скопировать адрес','paper')}${btn('share-code','Скопировать код','paper')}${ready?btn('close','В часть','play','cta'):''}${btn('home',guest?'Выйти из комнаты':'Закрыть комнату','back','quiet')}</div>
+ ${location.hostname==='127.0.0.1'||location.hostname==='localhost'?'<p class="fine">Этот адрес работает только на этом ПК. Для игры с другого ПК включите Radmin VPN, подключитесь к общей сети и перезапустите Start-404.cmd.</p>':''}
+ <div class="actions">${btn('share-link','Копировать приглашение','paper',ready?'':'cta')}${btn('share-address','Скопировать адрес','paper')}${btn('share-code','Скопировать код','paper')}${ready?btn('close','В часть','play','cta'):''}${btn('home',guest?'Выйти из комнаты':'Закрыть комнату','back','quiet')}</div>
  <p id="invite-feedback" class="fine" role="status">${esc(feedback||'Отправляйте код и ссылку только напарнику.')}</p>`))
  byId('room-status').focus({preventScroll:true})
 }
@@ -752,12 +755,15 @@ async function copyInvite(kind:InviteKind){
  const active=room
  if(mode!=='room'||!active)return
  const attempt=++inviteCopyAttempt
- const copied=await tryCopyInvite(navigator.clipboard,kind==='code'?active.code:kind==='address'?active.address:active.link)
+ const focused=document.activeElement instanceof HTMLElement?document.activeElement:undefined
+ const clipboard=navigator.clipboard
+ const text=kind==='code'?active.code:kind==='address'?active.address:active.link
+ // On HTTP there is no async clipboard: call the legacy copy in this same trusted click.
+ const copied=clipboard&&await tryCopyInvite(clipboard,text)
  if(room!==active||mode!=='room'||attempt!==inviteCopyAttempt)return
  const status=byId('invite-feedback')
- if(copied){status.textContent=lobbyCopy.copied[kind];return}
  const field=byId(kind==='code'?'invite-code':kind==='address'?'invite-address':'invite') as HTMLInputElement
- field.focus();field.select()
+ if(copied||copySelectedInvite(document,field,focused)){status.textContent=lobbyCopy.copied[kind];return}
  status.textContent='Автокопирование недоступно. Текст выделен: скопируйте его вручную (Ctrl+C или ⌘C).'
 }
 function roomEnded(message:string,kind:RoomEndKind,joining:boolean){

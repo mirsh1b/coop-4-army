@@ -7,7 +7,7 @@ export function pauseMarkup(coop:boolean,captureCursor:boolean,code?:string){
  <div class="choices">${btn('close','Продолжить','play','cta')}
  ${captureCursor?btn('drag','Играть без захвата мыши'):''}
  ${btn('options','Настройки и управление','options')}
- ${code?btn('room','Комната • '+esc(code),'team'):''}
+ ${code?btn('room','Комната • '+esc(code),'team')+btn('pauseinvite','Копировать приглашение','paper'):''}
  ${btn('home','В главное меню','back')}</div>
  <p class="fine">Для обзора без захвата удерживайте кнопку мыши или используйте стрелки.</p>
  <p class="fine">${coop?'Покой числится в самоволке.':'Даже у бардака есть обеденный перерыв.'}</p>`)

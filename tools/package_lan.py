@@ -13,6 +13,7 @@ parser.add_argument("output", type=Path)
 parser.add_argument("--base", required=True, help="published base commit")
 parser.add_argument("--expect-head", help="verified integration commit")
 parser.add_argument("--tests-passed", type=int)
+parser.add_argument("--play-only", action="store_true", help="omit the developer patch from the player archive")
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
 output = args.output.resolve()
@@ -67,29 +68,33 @@ readme += """
 библиотек для готового запуска не нужны. Напарник ничего из архива
 не устанавливает и открывает адрес ведущего в браузере.
 
-Полный патч к исходникам: 0001-rework-404.patch. Применяйте его к чистой
-копии на указанной базовой версии с помощью git apply --check, затем git apply.
 Голосовые файлы находятся в dist/voices. Клипы подготовлены локально с
 Vosk TTS 0.3.61 и vosk-model-tts-ru-0.9-multi (Apache-2.0). Атрибуция и
 лицензия: dist/voices/ATTRIBUTION.txt и dist/voices/APACHE-2.0.txt.
 Движок и модель в архив не входят. Если звук недоступен, субтитры остаются.
 """
+if not args.play_only:
+    readme += "\nПолный патч к исходникам: 0001-rework-404.patch. Применяйте его к чистой\nкопии на указанной базовой версии с помощью git apply --check, затем git apply.\n"
 readme += f"\nБаза: {base}.\nСборка: {head}.\n"
 if args.tests_passed is not None:
     readme += f"Автоматические тесты исходников: {args.tests_passed} прошли.\n"
-readme += "Настоящий сеанс Radmin VPN на двух Windows-ПК и полный интерактивный 3D-прогон в облаке не проверялись.\n"
+readme += "Настоящий сеанс Radmin VPN на двух Windows-ПК не проверялся.\n"
 
 with zipfile.ZipFile(output, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
     archive.writestr("README_RU.md", readme)
-    archive.writestr("0001-rework-404.patch", patch)
+    if not args.play_only:
+        archive.writestr("0001-rework-404.patch", patch)
     for name, file in paths.items():
         archive.write(file, name)
 with zipfile.ZipFile(output) as archive:
     assert archive.testzip() is None, "A ZIP entry failed its CRC check"
-    assert set(archive.namelist()) == {"README_RU.md", "0001-rework-404.patch", *paths}
-    assert archive.read("0001-rework-404.patch") == patch
+    expected = {"README_RU.md", *paths}
+    if not args.play_only:
+        expected.add("0001-rework-404.patch")
+        assert archive.read("0001-rework-404.patch") == patch
+    assert set(archive.namelist()) == expected
     assert archive.read("README_RU.md") == readme.encode()
     for name, file in paths.items():
         assert archive.read(name) == file.read_bytes(), name
-print(f"{output}: {len(paths)+2} verified entries, {output.stat().st_size} bytes")
+print(f"{output}: {len(expected)} verified entries, {output.stat().st_size} bytes")
 print("SHA256:", hashlib.sha256(output.read_bytes()).hexdigest())

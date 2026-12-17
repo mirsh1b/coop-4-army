@@ -27,15 +27,22 @@ export function lanPolicy(host=''){
   "frame-ancestors 'none'"
  ].join('; ')
 }
-export function createGameServer(){
+export function createGameServer({launcherId,allowRemote}={}){
  const rooms=new Map()
  let nextPeer=0
  const server=createServer(async(req,res)=>{
+  if(allowRemote&&!allowRemote(req.socket.remoteAddress)){res.writeHead(403).end();return}
   res.setHeader('X-Content-Type-Options','nosniff')
   res.setHeader('Referrer-Policy','no-referrer')
   if(!['GET','HEAD'].includes(req.method)){res.writeHead(405).end();return}
   try{
    let path=decodeURIComponent(new URL(req.url,'http://localhost').pathname)
+   if(path==='/vch404-launcher'){
+    if(req.method!=='HEAD'||!launcherId||req.headers['x-vch404-instance']!==launcherId){
+     res.writeHead(404).end();return
+    }
+    res.writeHead(204,{'x-vch404-instance':launcherId,'Cache-Control':'no-store'}).end();return
+   }
    if(path==='/lan.json'){
     res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'})
     res.end(req.method==='HEAD'?undefined:JSON.stringify({version:lanVersion,players:roomSeats}));return
@@ -62,6 +69,7 @@ export function createGameServer(){
  server.on('close',()=>{clearInterval(heartbeat);sockets.close()})
  server.on('upgrade',(req,socket,head)=>{
   try{
+   if(allowRemote&&!allowRemote(req.socket.remoteAddress))throw Error()
    if(req.headers.origin&&new URL(req.headers.origin).host!==req.headers.host)throw Error()
    if(req.url!=='/room')throw Error()
    sockets.handleUpgrade(req,socket,head,ws=>sockets.emit('connection',ws))
