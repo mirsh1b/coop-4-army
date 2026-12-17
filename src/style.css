@@ -5,6 +5,7 @@ body{margin:0;overflow:hidden;font-family:var(--body);background:#262a21;color:v
 #loading{z-index:99;display:grid;place-content:center;justify-items:center;gap:14px;color:var(--paper);font:700 46px var(--poster);background:#262b20}
 #loading span{color:#e34430;font:110px/1 Arial}
 #loading small{font:bold 12px var(--body);letter-spacing:4px}
+.loading-aside{margin:0 12px;color:#ffdead;font:400 14px/1.3 var(--body);text-align:center}
 #screen:empty{pointer-events:none}
 [hidden]{display:none!important}
 
@@ -32,11 +33,12 @@ h1,h2,h3,p{margin:0}
 .mast button.prime,.mast button:hover,.mast button:focus-visible{color:var(--ink);background:#ffe5ac;box-shadow:0 .42vh 0 #692717}
 .mast button.prime:after,.mast button:hover:after{content:'➜';margin-left:auto;font:1.3em Arial}
 .mast button:hover{transform:translateX(6px)}
+.menu-aside{max-width:92%;margin:clamp(7px,1.5vh,14px) 0 0;color:#ffebbe;font:700 clamp(12px,1.3vw,16px)/1.2 var(--body)}
 .corners{display:flex;gap:10px;position:absolute;right:2.5vw;top:3.5vh}
 .corners button,.exit{padding:10px;min-height:0;background:#252b23e6;border:1px solid #f7ddb770}
 .corners button:hover,.exit:hover{background:var(--red)}
 .edition,.rating{position:absolute;bottom:3.7vh;color:#ffe7bd;font:bold 12px var(--body);letter-spacing:.17em}
-.edition{left:5.7vw}.rating{right:2.5vw;border:2px solid;padding:4px 6px;font-size:15px}
+.edition{left:5.7vw}.edition-note{display:block;margin-top:3px;letter-spacing:.03em;text-transform:none;font-weight:400}.rating{right:2.5vw;border:2px solid;padding:4px 6px;font-size:15px}
 
 
 .shade,.talkShade{position:absolute;inset:0;display:grid;place-items:center;background:rgba(22,24,17,.59);backdrop-filter:blur(3px);padding:3vh 2vw}
@@ -87,6 +89,12 @@ progress::-webkit-progress-value{background:var(--olive)}
 .entry,.objective{border-bottom:1px solid #6444344a;font-size:15px;padding:8px 0;margin:0}
 .objective.today{font-size:18px;font-weight:bold;color:var(--red)}
 .objective p{color:var(--ink);font-weight:normal}
+.goalCard{border-left:4px solid var(--olive);background:#4b4d2e15;padding:12px 14px;margin:0 0 16px}
+.goalHead{display:flex;justify-content:space-between;align-items:flex-start;gap:4px 20px;flex-wrap:wrap}
+.goalHead>strong{font:700 22px/1.2 var(--poster)}
+.goalProgress{display:grid;min-width:8rem;gap:4px;color:var(--olive)}
+.goalCard p{margin:6px 0 0}
+.goalCard .goalStatus{font-size:14px;color:#625836}
 .dispatch{grid-template-columns:39% 57%}
 .roster{max-height:48vh;overflow-y:auto;padding:2px 6px 4px 2px}
 .soldier{display:flex;width:100%;margin:0 0 5px;justify-content:space-between;padding:10px;gap:2px}
@@ -103,6 +111,9 @@ input[type=range]{accent-color:var(--red);cursor:pointer}
 .choices{display:grid;gap:5px}
 .choices button{background:#66543512;color:var(--ink);font:700 17px var(--body);text-transform:none;letter-spacing:0;border:1px solid #706c4d48;justify-content:flex-start;padding:8px 12px;text-align:left}
 .choices button:hover,.choices button:focus-visible{color:var(--paper);background:var(--red)}
+.dialog .choices kbd,.dialogSelection kbd{background:var(--gold);color:var(--ink);border-color:#9c793a;flex:none}
+.dialogSelection{display:flex;align-items:center;gap:12px;margin:12px 0;padding:8px 12px;color:#fff4d7;background:#3a4631;border-left:4px solid var(--gold)}
+.dialogSelection b{display:block;color:var(--gold);font-size:12px;text-transform:uppercase;letter-spacing:.07em}
 kbd{font:700 13px var(--body);min-width:24px;padding:2px 5px;color:inherit;text-align:center;border:1px solid;display:inline-block;line-height:1.25;box-shadow:0 2px #5d583744}
 #manual{display:block;cursor:crosshair;width:100%;touch-action:none}
 #chart{display:block;width:min(100%,84vh);margin:auto}

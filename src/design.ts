@@ -34,9 +34,10 @@ export function menu(saved:boolean,sound:boolean){
     ${btn('coop','Совместная служба','team')}
     ${btn('options','Настройки','options')}
    </nav>
+   <p class="menu-aside">${saved?'Личное дело нашли. Какого хрена оно было в столовой?':'На бумаге бардака нет. Бумагу, сука, не терять.'}</p>
   </div>
   <div class="corners">${btn('sound','',sound?'sound':'mute')}${btn('full','','full')}</div>
-  <div class="edition">В/Ч 404 &nbsp; • &nbsp; ИЗДАНИЕ 02</div>
+  <div class="edition">В/Ч 404 &nbsp; • &nbsp; ИЗДАНИЕ 02<span class="edition-note">Экземпляр для внутренней суеты</span></div>
   <div class="rating">18+</div>
  </div>`
 }
@@ -58,7 +59,7 @@ export function objective(s:State):Point|undefined{
  if(t.kind==='replace'||t.kind==='sign')return
  return places[t.target]
 }
-export function mapDraw(canvas:HTMLCanvasElement,s:State,p:Avatar,remotes:Remote[],big=false){
+export function mapDraw(canvas:HTMLCanvasElement,s:State,p:Avatar,remotes:Remote[],big=false,chartPoint?:Point|null){
  const c=canvas.getContext('2d')!,w=canvas.width,h=canvas.height
  const k=big?w/110:w/53
  c.save();c.fillStyle=big?'#ddd5ac':'#23291f';c.fillRect(0,0,w,h)
@@ -88,15 +89,31 @@ export function mapDraw(canvas:HTMLCanvasElement,s:State,p:Avatar,remotes:Remote
  }
  for(const n of s.soldiers)dot(n,big?.555:.5,n.loyal?'#db702e':big?'#3c3929':'#fbf2de')
  for(const n of remotes)dot(n.avatar,1.12,'#57d6ec')
- const q=objective(s)
+ const q=chartPoint===undefined?objective(s):chartPoint
  if(q){
   const d=dist(q,p),f=big?1:Math.min(1,23/d)
   const x=p.x+(q.x-p.x)*f,z=p.z+(q.z-p.z)*f
-  c.save();c.translate(x,z);c.rotate(Math.PI*.25);c.fillStyle=big?'#aa251b':'#f6c355';c.fillRect(-1.5,-1.5,3,3);c.restore()
-  if(big)text('ЦЕЛЬ',x,z-3.1,2.02,'#a92117')
+  c.save();c.translate(x,z);c.rotate(Math.PI*.25)
+  if(big){
+   c.lineWidth=.67;c.strokeStyle='#fff4d7';c.strokeRect(-2.6,-2.6,5.2,5.2)
+   c.lineWidth=.34;c.strokeStyle='#781f18';c.strokeRect(-2.6,-2.6,5.2,5.2)
+  }else{c.fillStyle='#f6c355';c.fillRect(-1.5,-1.5,3,3)}
+  c.restore()
  }
  c.save();c.translate(p.x,p.z);c.rotate(-p.yaw)
  c.fillStyle=big?'#07557c':'#fffad1';c.strokeStyle=big?'#fffad1':'#161813';c.lineWidth=.34
  c.beginPath();c.moveTo(0,-2.46);c.lineTo(1.63,1.51);c.lineTo(0,.82);c.lineTo(-1.63,1.51);c.closePath();c.fill();c.stroke()
- c.restore();c.restore()
+ c.restore()
+ if(big){
+  const caption=(title:string,x:number,z:number)=>{
+   const at=Math.max(-42,Math.min(42,x))
+   c.font='700 2.07px Oswald';c.textAlign='center';c.textBaseline='middle'
+   c.lineJoin='round';c.lineWidth=.55;c.strokeStyle='#fff4d7';c.strokeText(title,at,z,24)
+   c.fillStyle='#262417';c.fillText(title,at,z,24)
+  }
+  const adjacent=q&&dist(q,p)<8
+  if(q)caption('ТЕКУЩАЯ ЦЕЛЬ',q.x,q.z<-34?q.z+4.9:q.z-4.9)
+  caption('ВЫ ЗДЕСЬ',p.x,adjacent&&p.z>31?p.z-9.4:adjacent&&p.z<-34?p.z+9.4:p.z+(p.z>33?-4.9:4.9))
+ }
+ c.restore()
 }

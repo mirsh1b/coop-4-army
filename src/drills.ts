@@ -1,6 +1,7 @@
-import {activities,catalog,courses,duties,minutes,passed,qualified,quota,remaining,timeText} from './service.ts'
+import {activities,catalog,courses,duties,minutes,quota,remaining,timeText} from './service.ts'
+import {currentGoal,goalCard} from './goal.ts'
 import {btn,esc} from './design.ts'
-import {cur,type State} from './sim.ts'
+import type {State} from './sim.ts'
 import {places} from './map.ts'
 import {people,ranks} from './content.ts'
 import {sheet} from './panels.ts'
@@ -8,7 +9,7 @@ import {incidents} from './jokes.ts'
 
 export function watch(s:State){
  const k=s.rank-1,w=s.service,required=courses[k]
- const finished=cur(s)?.kind==='duty'
+ const ready=currentGoal(s).canSubmit
  const label=s.rank===10?'Свободная служба':w.certified?'Смена сдана':'Осталось • '+timeText(remaining(s))
  const activity=(id:number)=>{
   const need=quota(s.rank,id),num=w.wins[id],main=required.includes(id)&&s.rank<10
@@ -17,13 +18,11 @@ export function watch(s:State){
   <span>${id===1&&w.patrol.length?'Пункт • '+places[w.patrol[0]].name:activities[id][1]}</span>
   <strong>${done?'✓ ':''}${num}${main?' / '+need:' зач.'}</strong></button>`
  }
- const hints=finished?'После выполнения трёх нормативов и окончания смены нажми «Сдать смену».':s.rank<10?'Продолжай задания по журналу J. Нормативы можно закрывать параллельно.':'Теперь можно брать любые занятия и указы.'
- return sheet(duties[k],`<div class="dutybar"><strong id="until">${label}</strong><b>★ ${s.rank===10?'Зачётов '+w.score:'Нормативы '+passed(s)+' / 3'}</b></div>
- <p>${hints}</p>
+ return sheet(duties[k],`${goalCard(s)}<div class="dutybar"><strong id="until">${label}</strong></div>
  <div class="courseGrid">${required.map(activity).join('')}</div>
  <div class="actions">
- ${finished?btn('certify','Сдать смену','check','cta').replace('<button','<button id="submitDuty" '+(qualified(s)?'':'disabled')):''}
- ${btn('close','В часть','back')}${s.rank>1?btn('orders','Приказы','paper','quiet'):''}
+ ${btn('certify','Сдать смену','check','cta').replace('<button','<button id="submitDuty" '+(ready?'':'hidden disabled'))}
+ ${btn('close','В часть','back')}${btn('journal','Журнал • J','paper','quiet')}${s.rank>1?btn('orders','Приказы','paper','quiet'):''}
  </div>
  <div class="fine">${minutes[k]?minutes[k]+' мин активной службы. Учитываются передвижение, дела в части и занятия. При бездействии дольше 30 с отсчёт останавливается. В коопе зачёты общие.':'Вся программа пройдена.'} За зачёты выдаются рубли.</div>
  ${s.rank>1?'<details><summary>Предыдущие занятия</summary><div class="courseGrid">'+catalog(s.rank).filter(id=>!required.includes(id)).map(activity).join('')+'</div></details>':''}`,true,'В/Ч 404   /   ПРОГРАММА СМЕНЫ   /   '+ranks[k].title)

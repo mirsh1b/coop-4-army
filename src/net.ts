@@ -6,12 +6,13 @@ import {names} from './content.ts'
 export type Packet={kind:'active'}|{kind:'move',avatar:Avatar}|{kind:'act',action:Action}|{kind:'chat',text:string,slot?:number}|
  {kind:'sync',avatars:Avatar[],state?:State,actors?:[number,number,number,boolean,State['soldiers'][number]['mode']][]}|{kind:'note',text:string}
 export type NetMode='lan'|'online'
+export type RoomEndKind='error'|'host-left'|'host-lost'
 type Events={
  ready:(slot:number)=>void
  join:(slot:number)=>void
  left:(slot:number)=>void
  data:(slot:number,msg:Packet)=>void
- end:(reason:string)=>void
+ end:(reason:string,kind:RoomEndKind)=>void
 }
 export function generate(){
  const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -46,9 +47,9 @@ export class Room {
   if(this.stopped)return
   clearTimeout(this.timer);this.slot=id;this.io.ready(id)
  }
- private fail(reason:string){
+ private fail(reason:string,kind:RoomEndKind='error'){
   if(this.stopped)return
-  this.close();this.io.end(reason)
+  this.close();this.io.end(reason,kind)
  }
  private local(){
   const url=new URL('/room',location.href);url.protocol=url.protocol==='https:'?'wss:':'ws:'
@@ -62,7 +63,10 @@ export class Room {
    else if(msg.left)this.io.left(msg.left)
    else this.io.data(msg.from,msg.data)
   }
-  ws.onclose=e=>this.fail(({4001:'Код уже занят.',4002:'Комната не найдена.',4004:'Комната заполнена.',4005:'Ведущий вышел из игры.'} as Record<number,string>)[e.code]||'Нет подключения к серверу LAN. Запусти игру через сервер или выбери интернет.')
+  ws.onclose=e=>{
+   if(e.code===4005){this.fail('Ведущий вышел из игры.','host-left');return}
+   this.fail(({4001:'Код уже занят.',4002:'Комната не найдена.',4004:'Комната заполнена.'} as Record<number,string>)[e.code]||'Нет подключения к серверу LAN. Запусти игру через сервер или выбери интернет.')
+  }
  }
  private async online(){
   const {Peer}=await import('peerjs')
@@ -102,7 +106,7 @@ export class Room {
    if(this.stopped||this.wires.get(id)!==conn)return
    this.wires.delete(id)
    if(id)this.io.left(id)
-   else this.fail('Связь с ведущим прервалась.')
+   else this.fail('Связь с ведущим прервалась.',this.slot===-1?'error':'host-lost')
   }
   conn.on('open',()=>{
    clearTimeout(timeout)
@@ -127,6 +131,7 @@ export class Room {
   for(const [id,conn] of this.wires)if(conn.open&&(!to||id===to)&&(!low||conn.dataChannel.bufferedAmount<64000))conn.send(data)
  }
  close(){
+  if(this.stopped)return
   this.stopped=true;clearTimeout(this.timer)
   this.ws?.close();this.peer?.destroy();this.wires.clear()
  }

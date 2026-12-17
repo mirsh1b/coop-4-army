@@ -1,0 +1,21 @@
+#loading.startup-failed{
+ align-content:safe center;
+ overflow:auto;
+ padding:1rem;
+}
+.startup-recovery{
+ width:min(30rem,calc(100vw - 2rem));
+ padding:clamp(1rem,5vw,2rem);
+ border:1px solid #efe2be80;
+ background:#303729;
+ font:400 1rem/1.45 var(--body);
+}
+.startup-recovery .startup-unit{margin-top:0;font:700 1rem var(--poster);letter-spacing:.1em}
+.startup-unit b{color:#f06b58}
+.startup-recovery h1{font:700 clamp(1.6rem,6vw,2.2rem)/1.15 var(--poster)}
+.startup-recovery button{background:var(--gold);color:var(--ink)}
+.startup-recovery button:hover{background:#ffe5ac}
+.startup-recovery details{margin-top:1rem}
+.startup-recovery summary{width:fit-content;padding:.3rem 0;cursor:pointer;text-decoration:underline}
+.startup-recovery details p{margin-bottom:0}
+.startup-recovery :is(button,summary):focus-visible{outline:2px solid #fff3c9;outline-offset:3px}

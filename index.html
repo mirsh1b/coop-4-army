@@ -12,6 +12,18 @@
  <div id="hud" hidden></div>
  <div id="screen"></div>
  <div id="notices" aria-live="polite"></div>
- <div id="loading"><span>★</span> В/Ч 404 <small>ЗАГРУЗКА ЧАСТИ</small></div>
- <script type="module" src="/src/main.ts"></script>
+ <div id="loading"><span aria-hidden="true">★</span> В/Ч 404 <small role="status">ЗАГРУЗКА ЧАСТИ</small><p class="loading-aside">Полоса прогресса ушла за подписью.</p></div>
+ <template id="startup-recovery">
+  <section class="startup-recovery" aria-labelledby="startup-error-title">
+   <p class="startup-unit"><b aria-hidden="true">★</b> В/Ч 404</p>
+   <h1 id="startup-error-title" tabindex="-1">3D-графика не запустилась</h1>
+   <p id="startup-error-copy">Этому браузеру не удалось запустить WebGL, который нужен игре.</p>
+   <button id="startup-retry" type="button">Повторить запуск</button>
+   <details>
+    <summary>Как запустить?</summary>
+    <p id="startup-error-help">Откройте игру в браузере с поддержкой WebGL. Если ошибка повторится, проверьте, включено ли аппаратное ускорение, и перезапустите браузер.</p>
+   </details>
+  </section>
+ </template>
+ <script type="module" src="/src/startup.ts"></script>
 </body></html>

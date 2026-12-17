@@ -59,7 +59,7 @@ export function updateHud(s:State,p:Avatar,remotes:Remote[],view:View,coop:boole
  set('rank',`${board(s.rank)}<div><div class="eyebrow">${coop?'Общее звание':'Звание'} ${s.rank} / 10</div>
  <h3>${ranks[s.rank-1].title}</h3><div class="xp"><i style="width:${s.rank===10?100:s.xp/xpCap(s)*100}%"></i></div></div>`)
  set('tool',`${ico('bag')} ${esc(p.tool||'Военный билет')}`)
- set('prompt',tar?(tar.id==='lock'?'★':key('E'))+' '+esc(tar.name):'')
+ set('prompt',tar?(tar.id==='lock'?'★':key('E / F'))+' '+esc(tar.name):'')
  const way=byId('way')
  way.hidden=!q||!!tar&&dist(p,q)<2.4
  if(q&&!way.hidden){

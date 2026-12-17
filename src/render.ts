@@ -6,9 +6,18 @@ import {cat,cloth,human,type Human} from './person.ts'
 import {people} from './content.ts'
 import {clamp,dist,line,pt,type Point} from './map.ts'
 import type {State} from './sim.ts'
+import {WebGLStartupError} from './startup-recovery.ts'
 export type Avatar=Point & {yaw:number,pitch:number,eye:number,walk:boolean,sprint:boolean,slot:number,tool:string}
 export type Remote={name:string,avatar:Avatar}
 export function cameraPoint(p:Point,yaw:number,forward:number,side=0){return pt(p.x-Math.sin(yaw)*forward+Math.cos(yaw)*side,p.z-Math.cos(yaw)*forward-Math.sin(yaw)*side)}
+// Attempt WebGL before fetching the world assets, so a failed context can be reported immediately.
+export function createRenderer(canvas:HTMLCanvasElement){
+ try{
+  return new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'})
+ }catch(error){
+  throw new WebGLStartupError(error)
+ }
+}
 export class View {
  gl:T.WebGLRenderer
  scene=new T.Scene()
@@ -33,8 +42,8 @@ export class View {
  rain:T.Points
  rainOn=false
  sky:T.Mesh<T.SphereGeometry,T.ShaderMaterial>
- constructor(canvas:HTMLCanvasElement){
-  this.gl=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'})
+ constructor(renderer:T.WebGLRenderer){
+  this.gl=renderer
   this.gl.shadowMap.enabled=true;this.gl.shadowMap.type=T.PCFSoftShadowMap
   this.gl.outputColorSpace=T.SRGBColorSpace
   this.scene.fog=this.fog;this.scene.background=this.fog.color

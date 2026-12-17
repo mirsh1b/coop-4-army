@@ -42,3 +42,38 @@ test('LAN room assigns slots, relays to host only, reuses vacancies and closes w
  const close=once(replacement,'close');w.close()
  assert.equal((await close)[0],4005)
 })
+
+test('LAN browser room reports host exit separately from a failed join', {timeout:8000}, async t=>{
+ const server=createGameServer()
+ server.listen(0,'127.0.0.1')
+ await once(server,'listening')
+ const {Room}=await import('../src/net.ts')
+ const original={window:globalThis.window,location:globalThis.location,WebSocket:globalThis.WebSocket}
+ globalThis.window={setTimeout}
+ globalThis.location=new URL('http://127.0.0.1:'+server.address().port)
+ globalThis.WebSocket=WebSocket
+ const rooms=[]
+ t.after(()=>{
+  for(const room of rooms)room.close()
+  Object.assign(globalThis,original)
+  server.close()
+ })
+ const open=code=>{
+  const ready=Promise.withResolvers(),ended=Promise.withResolvers()
+  const room=new Room('lan',code,{
+   ready:ready.resolve,
+   join(){},left(){},data(){},
+   end:(message,kind)=>ended.resolve({message,kind})
+  })
+  rooms.push(room)
+  return {room,ready:ready.promise,ended:ended.promise}
+ }
+ const host=open('')
+ assert.equal(await host.ready,0)
+ const guest=open(host.room.code)
+ assert.equal(await guest.ready,1)
+ host.room.close()
+ assert.deepEqual(await guest.ended,{message:'Ведущий вышел из игры.',kind:'host-left'})
+ const staleCode=open(host.room.code)
+ assert.deepEqual(await staleCode.ended,{message:'Комната не найдена.',kind:'error'})
+})

@@ -2,6 +2,7 @@ import {btn,esc,ico,rankCard,board} from './design.ts'
 import {chapters,ranks,people,decrees} from './content.ts'
 import {rankName,cur,currentJob,under,free,availableSlots,jobFor,fear,candidates,manager,type State} from './sim.ts'
 import {places} from './map.ts'
+import {goalCard} from './goal.ts'
 
 export function sheet(title:string,html:string,wide=false,tag='В/Ч 404   //   Для служебного пользования'){
  return `<div class="shade"><section class="sheet ${wide?'wide':''}">
@@ -24,8 +25,8 @@ export function dossier(s:State,index:number){
   <p class="fine">Выбери звание, чтобы посмотреть форму и права.</p></div>
   <div><h3>Характеристика</h3>${meter('Злоба',fear(s))}${meter('Уважение',s.rep)}${meter('Дисциплина',s.discipline)}${meter('Сытость',s.food)}${meter('Бодрость',s.energy)}${meter('Чистота',s.clean)}
   <p>Приказов отдано <b>${s.issued}</b> • Снято с постов <b>${s.fired.length}</b></p>
-  <p>Люди на местах — ${allies.join(', ')||'ещё нет'}</p><h3>Награды</h3>
-  ${s.medals.map(t=>'<span class="tag">★ '+esc(t)+'</span>').join('')||'Пока пусто.'}</div></div>
+  <p>Люди на местах — ${allies.join(', ')||'ещё нет. Даже прочерк здесь по знакомству.'}</p><h3>Награды</h3>
+  ${s.medals.map(t=>'<span class="tag">★ '+esc(t)+'</span>').join('')||'Пока пусто. Пуговицы подали рапорт на повышение.'}</div></div>
  `,true)
 }
 export function listJobs(s:State){
@@ -40,11 +41,11 @@ export function phase(s:State,i:number){
 }
 export function journal(s:State){
  const chapter=chapters[s.rank-1]
- return sheet('Журнал службы',`<div class="split"><div><h3>${chapter.name}</h3>
- ${chapter.tasks.map((t,i)=>`<div class="objective ${s.step===i?'today':''}">${i<s.step?'✓':i===s.step?'◆':'○'} &nbsp; ${i>s.step?'Далее по приказу':i===s.step?cur(s).title:t.title}${i===s.step?'<p>'+cur(s).detail+'</p>':''}</div>`).join('')}
- ${s.rank===10?'<p>Часть под твоим началом. Открывай Q, чтобы отдавать приказы.</p>':''}
- <div class="actions">${btn('map','Карта','mark')}${s.rank>1?btn('orders','Приказы','paper'):''}</div>${btn('watch','Смена • V','time','quiet')}${listJobs(s)}</div>
- <div><h3>Сводка</h3>${s.log.map(r=>'<p class="entry">'+esc(r)+'</p>').join('')||'Здесь появятся записи по мере службы.'}</div></div>`,true)
+ return sheet('Журнал службы',`${goalCard(s)}<div class="split"><div><h3>${chapter.name}</h3>
+ ${chapter.tasks.map((t,i)=>`<div class="objective ${s.step===i?'today':''}">${i<s.step?'✓':i===s.step?'◆':'○'} &nbsp; ${i>s.step?'Далее по приказу':i===s.step?cur(s).title:t.title}</div>`).join('')}
+ ${s.rank===10?'<p>Часть под твоим началом. Открывай Q, чтобы отдавать приказы. Теперь весь бардак приходит к тебе на подпись.</p>':''}
+ <div class="actions">${btn('map',cur(s)?'Показать цель на карте • M':'Карта • M','mark')}${s.rank>1?btn('orders','Приказы','paper'):''}</div>${btn('watch','Смена • V','time','quiet')}${listJobs(s)}</div>
+ <div><h3>Сводка</h3>${s.log.map(r=>'<p class="entry">'+esc(r)+'</p>').join('')||'Здесь появятся записи по мере службы. У тишины пока нет входящего номера.'}</div></div>`,true)
 }
 export function commandPanel(s:State,tab:string,selected:number[],side:number,focused:number){
  const t=cur(s),busy=currentJob(s),main=tab==='career',firing=main&&t?.kind==='replace'
@@ -59,9 +60,9 @@ export function commandPanel(s:State,tab:string,selected:number[],side:number,fo
    <div class="actions">${jobFor(s,id)?'В наряде. Сначала отзови приказ.':[['follow','За мной'],['post','Стой здесь'],['assemble','Ко мне'],['salute','Смирно'],['free','Вольно']].map(([cmd,label])=>btn('cmd-'+cmd,label)).join('')}</div>
    <div class="actions">${btn('form','Построить свободных','team','quiet')}${btn('dismiss','Разойтись','','quiet')}</div>
    ${s.rank===10&&n.loyal&&!jobFor(s,id)&&candidates(s).length?`<h3>Заменить на посту</h3><select id="successor">${candidates(s).map(i=>'<option value="'+i+'">'+people[i].name+'</option>').join('')}</select><div class="actions">${btn('swap','Сменить назначенца')}</div>`:''}`
- }else if(main&&busy)body='<h3>Приказ передан</h3><p>Бойцы доложат, когда закончат. Можно закрыть меню или наблюдать за ними на карте.</p>'+btn('map','Карта','mark')
+ }else if(main&&busy)body='<h3>Приказ передан</h3><p>Бойцы доложат, когда закончат. Можно закрыть меню или наблюдать за ними на карте. Масштаб утверждён, размер пиздеца не согласован.</p>'+btn('map','Карта','mark')
  else if(main&&t?.kind==='sign')body='<h3>'+t.title+'</h3><p>'+t.detail+'</p>'+btn('sign','Подписать приказ','paper','cta')
- else if(main&&t?.kind!=='order'&&!firing)body='<h3>'+(t?.title||'Свободная служба')+'</h3><p>'+(t?.detail||'Приказы теперь издаёшь ты.')+'</p>'+btn('map','Карта','mark')
+ else if(main&&t?.kind!=='order'&&!firing)body='<h3>'+(t?.title||'Свободная служба')+'</h3><p>'+(t?.detail||'Приказы теперь издаёшь ты. Печать выдали. Совесть в комплект не вошла.')+'</p>'+btn('map','Карта','mark')
  else{
   const sideJob=decrees[side]
   body=(main?`<h3>${t.title}</h3><p>${t.detail}</p>`:
