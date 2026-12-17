@@ -206,7 +206,8 @@ function house(scene:T.Scene,b:Block,signs:T.Texture[]){
   box(door,trim,s*.199,1.02,.16,.054,.349,.091)
  }
  bake(door);bake(g)
- return {door,inside,b}
+ const plate=id==='estate'||id==='hq'?label(g,id==='hq'?'КОМАНДИР ЧАСТИ  ★  ВЫ':'ЛИЧНЫЙ КАБИНЕТ',1.62,1.161,-d/2+2.493,1.553,.361,dark):null
+ return {door,inside,b,plate}
 }
 
 
@@ -371,7 +372,10 @@ export function town(scene:T.Scene){
  }
  bake(treesG);bake(details);bake(ground)
  return {houses,flag,bulbs,animate(t:number,rank:number){
-  for(const {b,door} of houses)door.visible=rank<b[7]
+  for(const {b,door,plate} of houses){
+   door.visible=rank<b[7]
+   if(plate)plate.visible=rank>=(b[0]==='hq'?10:7)
+  }
   const pos=flag.geometry.attributes.position
   for(let i=0;i<pos.count;i++){
    const x=pos.getX(i)+2.64,y=pos.getY(i)

@@ -12,7 +12,7 @@ export type Mission={
 export type State={
  version:number,rank:number,step:number, minutes:number,day:number, soldiers:Soldier[],
  rep:number,anger:number,discipline:number, xp:number, rub:number, issued:number, items:string[], medals:string[],
- jobs:Mission[], log:string[], decree:number, food:number, energy:number, clean:number, cat:number, event:number, news:string,
+ jobs:Mission[], stance:'regular'|'bonus'|'harsh', log:string[], decree:number, food:number, energy:number, clean:number, cat:number, event:number, news:string,
  fired:number[], completed:string[], serial:number
 }
 export type Action=
@@ -22,6 +22,8 @@ export type Action=
  | {type:'replace',id:number,seq:number}
  | {type:'unit',id:number,command:'follow'|'post'|'salute'|'free'|'assemble',point:Point}
  | {type:'rest',site:string}
+ | {type:'stance',value:State['stance']}
+ | {type:'swap',id:number,replace:number}
  | {type:'cancel',index:number}
 export const cur=(s:State)=>chapters[s.rank-1].tasks[s.step]
 export const currentJob=(s:State)=>s.jobs.find(j=>j.career)
@@ -41,7 +43,7 @@ export function initial():State {
  })
  return {version:1,rank:1,step:0,minutes:8*60+45,day:1,soldiers,
   rep:50,anger:0,discipline:60,xp:0,rub:3,issued:0,items:['Военный билет'],medals:[],
-  jobs:[],log:[],decree:0,food:90,energy:100,clean:80,cat:0,event:-1,news:'',fired:[],completed:[],serial:0}
+  jobs:[],stance:'regular',log:[],decree:0,food:90,energy:100,clean:80,cat:0,event:-1,news:'',fired:[],completed:[],serial:0}
 }
 function record(s:State,text:string){
  s.log.unshift(clock(s.minutes)+'   '+text)
@@ -100,6 +102,16 @@ export const formation=(p:Point,k:number,len:number)=>{
  const cols=Math.min(4,len)
  return pt(p.x+(k%cols-(cols-1)/2)*.86,p.z+Math.floor(k/cols)*.95)
 }
+export function autoCrew(s:State,count:number){
+ const score=(id:number)=>{
+  const n=s.soldiers[id]
+  return n.trust+(n.loyal?20:0)+n.rank
+ }
+ return free(s).sort((a,b)=>score(b)-score(a)).slice(0,count)
+}
+export function manager(s:State){
+ return autoCrew(s,people.length).find(i=>s.soldiers[i].loyal)
+}
 function dispatch(s:State,job:Mission){
  s.jobs.push(job)
  job.crew.forEach((id,k)=>{
@@ -146,7 +158,11 @@ export function apply(s:State,a:Action,issuer=0):boolean {
   if(!side && (t?.kind!=='order'||currentJob(s)||a.crew.length!==t.count))return false
   const [site,name,text]=side||[String(t.target),t.title,t.done]
   const loyal=a.crew.filter(id=>s.soldiers[id].loyal||s.soldiers[id].trust>=3).length
-  const duration=Math.max(2.2,(side?7:4)+s.rank*.3-loyal*.75+(s.rep<25?2:0)-(side?a.crew.length*.6:0))
+  const cost=a.crew.length*2
+  if(s.stance==='bonus'&&s.rub<cost)return false
+  if(s.stance==='bonus'){s.rub-=cost;s.rep=Math.min(100,s.rep+5);a.crew.forEach(id=>s.soldiers[id].trust++)}
+  if(s.stance==='harsh'){s.anger++;s.rep=Math.max(0,s.rep-4);s.discipline=Math.min(100,s.discipline+3)}
+  const duration=Math.max(2,(side?7:4)+s.rank*.35-loyal*.72+(s.rep<25?3:0)-(side?a.crew.length*.6:0)-(s.stance==='harsh'?2.5:s.stance==='bonus'?1.5:0))
   dispatch(s,{name,site,text,crew:[...a.crew],elapsed:0,duration,phase:'march',career:!side,issuer})
   return true}
  case 'replace':
@@ -173,6 +189,19 @@ export function apply(s:State,a:Action,issuer=0):boolean {
   else if(a.site==='doc')s.energy=100
   else return false
   record(s,'Привал • '+places[a.site].name)
+  return true}
+ case 'stance':
+  if(s.rank<3||!['regular','bonus','harsh'].includes(a.value))return false
+  s.stance=a.value
+  return true
+ case 'swap': {
+  if(s.rank!==10||!free(s).includes(a.id)||!candidates(s).includes(a.replace)||!s.soldiers[a.id].loyal)return false
+  const old=s.soldiers[a.id],next=s.soldiers[a.replace]
+  next.job=old.job;next.rank=old.rank;next.site=old.site;next.home={...old.home}
+  next.loyal=true;next.trust+=3;walk(next,next.home)
+  old.rank=1;old.job='В резерве';old.loyal=false;old.trust-=3;old.site='yard'
+  old.home=pt(3,3);walk(old,old.home)
+  record(s,'Кадровый резерв • '+people[a.id].name+' → '+people[a.replace].name)
   return true}
  case 'cancel': {
   const j=s.jobs[a.index]
@@ -238,7 +267,7 @@ export function tick(s:State,dt:number,player:Point,held=-1){
   }
   if(n.path.length){
    const p=n.path[0],d=dist(n,p)
-   const speed=job?4.7+n.rank*.1+(n.loyal?1:0):n.mode==='follow'?5:i===focus?3.5:1.55
+   const speed=job?4.3+n.rank*.1+(n.loyal?1:0)+s.discipline*.009+fear(s)*.005:n.mode==='follow'?5:i===focus?3.5:1.55
    const m=Math.min(1,dt*speed/(d||1))
    if(d>.03)n.yaw=Math.atan2(p.x-n.x,p.z-n.z)
    n.x+=(p.x-n.x)*m;n.z+=(p.z-n.z)*m;n.move=true

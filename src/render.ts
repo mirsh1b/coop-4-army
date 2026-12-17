@@ -122,7 +122,7 @@ export class View {
   const m=bake(this.hands)!
   m.castShadow=false;m.receiveShadow=false
  }
- draw(t:number,dt:number,s:State,p:Avatar,remotes:Remote[],menu:boolean){
+ draw(t:number,dt:number,s:State,p:Avatar,remotes:Remote[],menu:boolean,target=-1){
   const cam=this.camera
   this.menuModels.forEach(({root,pose},i)=>{
    root.visible=menu
@@ -133,10 +133,20 @@ export class View {
   })
   let fov=menu?46:this.fov
   const shoulder=cameraPoint(p,p.yaw,-3.15,.42)
-  const third=this.photo&&!menu&&line(p,shoulder,s.rank,.16)
+  const third=this.photo&&!menu&&target<0&&line(p,shoulder,s.rank,.16)
   if(menu){
    cam.position.set(-2.708+Math.sin(t*.173)*.092,1.215,9.42)
    cam.lookAt(-.75,2.822,-13)
+   if(cam.aspect<1.6)cam.position.z+=Math.min(.83,(1.6-cam.aspect)*2.1)
+  }else if(target>=0){
+   const n=s.soldiers[target],height=target===9?.447:1.695
+   const dir=Math.atan2(p.x-n.x,p.z-n.z)
+   const range=target===9?1.39:1.481
+   let pos=pt(n.x+range*Math.sin(dir),n.z+range*Math.cos(dir))
+   if(!line(n,pos,s.rank,.16))pos=p
+   cam.position.set(pos.x,height+.068,pos.z)
+   cam.lookAt(n.x,height-.264,n.z);fov=47
+   
   }else{
    this.bob+=dt*(p.sprint?13:9)
    const h=p.eye+(p.walk?Math.sin(this.bob*2)*.027:Math.sin(t*2.35)*.005)
@@ -147,7 +157,7 @@ export class View {
   if(cam.fov!==fov){cam.fov=fov;cam.updateProjectionMatrix()}
   this.light(t,s,menu)
   this.sky.position.copy(cam.position)
-  this.hands.visible=!menu&&!third
+  this.hands.visible=!menu&&!third&&target<0
   if(this.hands.visible){
    this.equip(s,p);this.hands.position.set(.03*Math.sin(this.bob)*(p.walk?1:.1),-.061+(p.walk?.022*Math.cos(this.bob*2):.009*Math.sin(t*2)),0)
   }
@@ -161,7 +171,7 @@ export class View {
    h.root.visible=menu?i!==3:dist(p,n)<58
    if(!h.root.visible)continue
    h.root.position.set(n.x,0,n.z)
-   h.root.rotation.y=n.yaw
+   h.root.rotation.y=i===target?Math.atan2(p.x-n.x,p.z-n.z):n.yaw
    h.pose(t+i,n.move,n.mode)
   }
   const models=[...remotes.map(r=>r.avatar),p]
