@@ -6,7 +6,7 @@ import {networkInterfaces} from 'node:os'
 import {WebSocketServer,WebSocket} from 'ws'
 
 const root=fileURLToPath(new URL('./dist/',import.meta.url))
-const types={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.woff2':'font/woff2','.woff':'font/woff','.svg':'image/svg+xml','.png':'image/png'}
+const types={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.woff2':'font/woff2','.woff':'font/woff','.glb':'model/gltf-binary','.txt':'text/plain; charset=utf-8','.svg':'image/svg+xml','.png':'image/png'}
 export function createGameServer(){
  const rooms=new Map()
  const server=createServer(async(req,res)=>{

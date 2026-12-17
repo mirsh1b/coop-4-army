@@ -1,3 +1,4 @@
+import {prop} from './models.ts'
 import * as T from 'three'
 import {group,ball,cyl,box,rod,star,bake,texture,label,panel,poster,rng,drawStar,print} from './art.ts'
 import {buildings,posters,trees,lights,type Block,TAU} from './map.ts'
@@ -43,6 +44,8 @@ function furniture(g:T.Group,b:Block){
   cyl(g,green,x,3.13,0,.41,.19,.09);ball(g,'#fff2bb',x,3.025,0,.145,.093,.145)
  }
  if(id==='wc'){
+  prop(g,'Pail',3.981,.077,-2.61)
+  prop(g,'Brush',4,.572,-2.61,1.3)
   for(let i=0;i<3;i++){
    const x=(i-1)*3.3
    label(g,String(i+1),x,2.27,-d/2+.194,.65,.68,green)
@@ -93,8 +96,7 @@ function furniture(g:T.Group,b:Block){
   box(g,'#385d4e',0,.945,z,1.8,.031,.984)
   box(g,white,0,.971,z,.532,.017,.693).rotation.y=-.197
   mug(g,1.23,.94,z+.27)
-  box(g,dark,-1.25,1.05,z,.438,.228,.416)
-  box(g,dark,-1.25,1.204,z,.63,.104,.161)
+  if(!prop(g,'Phone',-1.25,.931,z,1.15,.22))box(g,dark,-1.25,1.05,z,.438,.228,.416)
   cyl(g,'#cfb063',1.8,1.198,z,.037,.58)
   ball(g,'#317156',1.8,1.5,z,.308,.162,.178)
   for(const s of [-1,1]){
@@ -285,7 +287,9 @@ export function town(scene:T.Scene){
  box(details,green,0,1.57,37,8,3.15,.155)
  label(details,'ВОИНСКАЯ ЧАСТЬ № 404',0,4.577,36,7.37,.81).rotation.y=Math.PI
  for(let i=0;i<15;i++)box(details,i%2?white:red,(i-7)*.481,1.091,36,.487,.224,.153)
- truck(details,-13,24.5)
+ if(!prop(details,'Transport',-13,0,24.5))truck(details,-13,24.5)
+ prop(details,'Speaker',-8,4.59,8,1.3,1.57)
+ prop(details,'Speaker',8,4.59,-7,1.3,.54)
  table(details,11.5,18.3,3,.68,.481)
  box(details,wood,11.5,.885,18.589,3,.37,.09)
  for(let j=0;j<2;j++)box(details,green,15.7,.58,5.25+1.6*j,1.46,1.179,1.39)

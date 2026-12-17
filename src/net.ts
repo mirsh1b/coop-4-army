@@ -3,7 +3,7 @@ import type {Action,State} from './sim.ts'
 import type {Avatar} from './render.ts'
 import {names} from './content.ts'
 
-export type Packet={kind:'move',avatar:Avatar}|{kind:'act',action:Action}|{kind:'chat',text:string,slot?:number}|
+export type Packet={kind:'active'}|{kind:'move',avatar:Avatar}|{kind:'act',action:Action}|{kind:'chat',text:string,slot?:number}|
  {kind:'sync',avatars:Avatar[],state?:State,actors?:[number,number,number,boolean,State['soldiers'][number]['mode']][]}|{kind:'note',text:string}
 export type NetMode='lan'|'online'
 type Events={
@@ -67,7 +67,7 @@ export class Room {
  private async online(){
   const {Peer}=await import('peerjs')
   if(this.stopped)return
-  const prefix='army404-v1-'
+  const prefix='army404-v2-'
   const peer=this.peer=new Peer(this.host?prefix+this.code:prefix+generate()+'-'+generate(),{debug:0})
   peer.on('open',()=>{
    if(this.stopped||this.slot!==-1)return

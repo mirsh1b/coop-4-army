@@ -1,3 +1,4 @@
+import {extra} from './jokes.ts'
 import {people} from './content.ts'
 import {commands,cur,fear,jobFor,rankName,type State} from './sim.ts'
 import {esc,key} from './design.ts'
@@ -37,7 +38,8 @@ const cruelty=[
 export function lines(s:State,id:number,tool:string):Lines{
  const n=s.soldiers[id],p=people[id],k=n.quotes
  if(cur(s)?.kind==='talk'&&cur(s).target===id&&story[s.serial])return story[s.serial]
- const q=p.quotes[k%p.quotes.length]
+ const pool=[...extra[id],...p.quotes]
+ const q=pool[k%pool.length]
  if(id===9)return [q,['Погладить','Дать честь','Почесать за ухом'],['Мур-р-р. [Самый искренний разговор за время службы.]','Кот кивнул. Ты растёшь в его глазах.','[Хвост одобрительно бьёт по твоей руке.]']]
  const lower=commands(s,id),boss=n.rank>s.rank
  const job=jobFor(s,id)

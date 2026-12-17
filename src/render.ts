@@ -1,3 +1,4 @@
+import {prop} from './models.ts'
 import * as T from 'three'
 import {town} from './town.ts'
 import {bake,ball,box,cyl,discard,group,rng} from './art.ts'
@@ -106,7 +107,9 @@ export class View {
   cyl(arm,cloth[s.rank],.039,-.093,.218,.088,.469,.074).rotation.x=-1.52
   cyl(arm,s.rank>=5?'#e1ac41':'#434632',0,-.049,.055,.083,.045).rotation.x=1.57
   ball(arm,s.rank>=9?'#292922':p.slot%2?'#e6a980':'#d89b6a',0,0,0,.074,.071,.104)
-  if(p.tool==='Ёршик'||p.tool==='Золотой ёршик'){
+  if(p.tool==='Ёршик'&&prop(arm,'Brush',0,.047,0,.86)){
+   arm.rotation.z+=.08
+  }else if(p.tool==='Ёршик'||p.tool==='Золотой ёршик'){
    cyl(arm,'#734026',0,.106,0,.019,.443)
    cyl(arm,p.tool.startsWith('З')?'#ffd748':'#ba4231',0,.368,0,.069,.153)
    ball(arm,'#ede2c9',0,.456,0,.082,.069,.082)

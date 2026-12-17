@@ -5,6 +5,11 @@ import '@fontsource/pt-sans/cyrillic-700.css'
 import '@fontsource/pt-sans/latin-400.css'
 import '@fontsource/pt-sans/latin-700.css'
 import './style.css'
+import {drill,watch} from './drills.ts'
+import {incidents} from './jokes.ts'
+import {newService,reportId,qualified,remaining,timeText} from './service.ts'
+import {dist,places} from './map.ts'
+import {loadModels} from './models.ts'
 import {View,type Avatar} from './render.ts'
 import type {Remote} from './render.ts'
 import {apply,autoCrew,candidates,cur,formation,free,initial,tick,under,availableSlots,type Action,type State} from './sim.ts'
@@ -18,9 +23,15 @@ import {Sound,minigame,tip} from './work.ts'
 import {people,decrees,ranks} from './content.ts'
 
 const canvas=byId('world') as HTMLCanvasElement
-await document.fonts.load('700 40px Oswald','ЧАСТЬ 404')
+await Promise.all([document.fonts.load('700 40px Oswald','ЧАСТЬ 404'),loadModels()])
 const view=new View(canvas)
 const sound=new Sound()
+let exercise:ReturnType<typeof drill>|undefined
+let touched=performance.now(),lastPing=0,lastVisit=0
+function activity(){touched=performance.now()}
+window.addEventListener('keydown',activity)
+window.addEventListener('pointerdown',activity)
+window.addEventListener('mousemove',activity)
 let s=initial()
 function fresh(slot=0):Avatar{return {...spawn,x:slot*1.25,slot,walk:false,sprint:false,tool:'',eye:1.655,yaw:0,pitch:0}}
 let p=fresh(),remotes:Remote[]=[]
@@ -37,6 +48,8 @@ let hasLAN=false
 function readSave(saveKey=solo){
  try{
   const v=JSON.parse(localStorage.getItem(saveKey)||'null')
+  if(v?.s?.version===1&&!v.s.service)v.s.service=newService()
+  if(v?.s?.service&&v.s.jobs?.some((j:{career:boolean})=>j.career)&&cur(v.s)?.kind==='duty')v.s.service.certified=true
   if(v?.s?.version===1&&v.s.rank>0&&v.s.rank<=10&&v.s.soldiers?.length===people.length)return v as {s:State,p:Avatar}
  }catch{ /* A broken slot should not prevent a new game. */ }
 }
@@ -54,6 +67,7 @@ function lock(){
  try{canvas.requestPointerLock()?.catch(()=>{})}catch{ /* A drag is available without pointer lock. */ }
 }
 function open(next:string,html:string){
+ if(next!=='exercise'){exercise?.end();exercise=undefined}
  mode=next;screen.innerHTML=html;keys.clear();hud.hidden=true
  if(next!=='manual')game=undefined
  if(!['talk','answer'].includes(next))target=-1
@@ -66,14 +80,14 @@ function home(){
 function close(){
  if(!playing){home();return}
  if(promote){promote=false;open('promotion',promotion(s));sound.noise('stamp');return}
- mode='';target=-1;game=undefined;screen.innerHTML='';hud.hidden=false;keys.clear();lock()
+ exercise?.end();exercise=undefined;mode='';target=-1;game=undefined;screen.innerHTML='';hud.hidden=false;keys.clear();lock()
 }
 function pause(){
  open('pause',sheet('Перерыв','<p>'+(coop?'В общей комнате время продолжает идти.':'Прогресс сохранён в этом браузере.')+'</p><div class="choices">'+(room?btn('room','Комната • '+room.code,'team'):'')+btn('close','Продолжить','play')+btn('options','Настройки и управление','options')+btn('home','В главное меню','back')+'</div>'))
  save()
 }
 function settings(){
- const keys=[['WASD','Движение'],['Shift','Бег'],['Ctrl','Присесть'],['Пробел','Прыжок'],['E','Действие'],['Q','Приказы'],['M','Карта'],['J','Журнал'],['R','Личное дело'],['Tab','Вещи'],['C','Камера / форма'],['T','Чат в коопе'],['Esc','Меню / закрыть'],['← →','Поворот']]
+ const keys=[['WASD','Движение'],['Shift','Бег'],['Ctrl','Присесть'],['Пробел','Прыжок'],['E','Действие'],['V','Программа смены'],['B','Входящий рапорт'],['Q','Приказы'],['M','Карта'],['J','Журнал'],['R','Личное дело'],['Tab','Вещи'],['C','Камера / форма'],['T','Чат в коопе'],['Esc','Меню / закрыть'],['← →','Поворот']]
  open('options',sheet('Настройки',`<div class="actions">${btn('sound','Звук '+(sound.on?'вкл.':'выкл.'),sound.on?'sound':'mute')}${btn('full','На весь экран','full')}</div>
  <div class="ledger"><div><b>Мышь</b><input type="range" min="25" max="200" value="${sensitivity}" id="sens"></div>
  <div><b>Детализация</b><input type="range" min="50" max="125" step="5" value="${view.quality*100}" id="quality"></div></div>
@@ -182,10 +196,42 @@ function units(cmd:string){
  }else if(['post','follow','salute','free','assemble'].includes(cmd))send({type:'unit',id:focused,command:cmd as Extract<Action,{type:'unit'}>['command'],point:pt(p.x-Math.sin(p.yaw)*1.8,p.z-Math.cos(p.yaw)*1.8)})
  notice('Есть!');close()
 }
+let currentReport=-1
+function radioReport(){
+ currentReport=reportId(s)
+ if(currentReport<0){notice('Новых рапортов нет.');return}
+ const q=incidents[currentReport]
+ open('report',sheet('Входящий рапорт','<h3>'+esc(q[0])+'</h3><div class="choices">'+q.slice(1,4).map((text,i)=>btn('ruling-'+i,esc(text)+' • '+['дисциплина','снабжение','уважение'][i])).join('')+'</div><p class="fine">Решение одного игрока действует для всей комнаты.</p>'))
+}
+function program(){open('watch',watch(s))}
+function launch(id:number){
+ if(id===1){if(!s.service.patrol.length)send({type:'patrol',rank:s.rank});close();return}
+ if(id===11){orders();tab='side';orders(false);return}
+ const rank=s.rank,token=s.service.tokens[p.slot]
+ open('exercise','')
+ exercise=drill(id,rank,html=>{screen.innerHTML=html},()=>{
+  if(send({type:'drill',rank,id,token})){
+   sound.noise('stamp');notice('Зачтено • +2 ₽',1900);save()
+  }
+  program()
+ })
+}
 function action(value:string){
  sound.start();sound.noise('click')
  const [a,k]=value.split('-'),n=Number(k)
  switch(a){
+ case 'ruling':
+  if(send({type:'report',id:currentReport,choice:n,rank:s.rank})){
+   open('decision',sheet('Резолюция','<p>'+esc(incidents[currentReport][4+n])+'</p>'+btn('close','Подшить в дело','check')))
+   save()
+  }else close()
+  break
+ case 'watch':program();break
+ case 'exercise':launch(n);break
+ case 'answer':exercise?.input(n);break
+ case 'certify':
+  if(send({type:'certify',rank:s.rank})){save();close();notice('Смена сдана. Выполни последнее задание.')}
+  break
  case 'coop':lobby();break
  case 'room':roomInfo();break
  case 'connect':connect(k);break
@@ -260,11 +306,13 @@ window.addEventListener('keydown',e=>{
   if((mode==='answer'||mode==='promotion')&&['Digit1','Enter','Space','KeyE'].includes(code))close()
   else if(mode==='talk'&&code.startsWith('Digit'))answer(Number(code.slice(-1))-1)
   else if(mode==='manual'&&code==='Space')game?.press(true)
-  else if(({orders:'KeyQ',map:'KeyM',journal:'KeyJ',dossier:'KeyR',items:'Tab'} as Record<string,string>)[mode]===code)close()
+  else if(({watch:'KeyV',orders:'KeyQ',map:'KeyM',journal:'KeyJ',dossier:'KeyR',items:'Tab'} as Record<string,string>)[mode]===code)close()
   return
  }
  keys.add(code)
  switch(code){
+ case 'KeyB':radioReport();break
+ case 'KeyV':program();break
  case 'KeyE':interact();break
  case 'KeyT':if(coop)chatPanel();break
  case 'KeyP':if(coop)roomInfo();break
@@ -325,10 +373,19 @@ function frame(ms:number){
  const t=ms/1000,dt=Math.min(.13,t-last);last=t
  if(playing){
   if(!mode)move(dt,t);else p.sprint=p.walk=false
+  if(p.walk)activity()
+  const check=s.service.patrol[0]
+  if(!mode&&check&&t-lastVisit>1&&dist(p,places[check])<2.2){
+   lastVisit=t;send({type:'visit',rank:s.rank,key:check});notice('Пункт пройден • '+places[check].name,1600)
+  }
+  if(mode==='report'&&reportId(s)!==currentReport){close();notice('Рапорт закрыт.')}
+  if(guest&&t-lastPing>3&&ms-touched<4000){room?.send({kind:'active'});lastPing=t}
   if(!guest&&(coop||!['pause','options','promotion','reset'].includes(mode))){
+   const prevReport=reportId(s)
    const event=s.event
    const before=[s.rank,s.serial,s.jobs.length,s.log[0]] as const
-   tick(s,dt,p,target)
+   tick(s,dt,p,target,ms-touched<30000)
+   if(reportId(s)>=0&&reportId(s)!==prevReport)notice('Входящий рапорт • B',3000)
    if(s.event!==event&&event!==-1)notice('Громкая связь  /  '+s.news,6200)
    if(before[1]!==s.serial||s.jobs.length!==before[2])progress(...before)
   }
@@ -345,6 +402,12 @@ function frame(ms:number){
   if(playing&&!mode)updateHud(s,p,remotes,view,coop)
   else if(mode==='map')mapDraw(byId('chart') as HTMLCanvasElement,s,p,remotes,true)
   else if(mode==='orders'||mode==='journal')for(const el of screen.querySelectorAll<HTMLElement>('[data-job]'))el.textContent=phase(s,+el.dataset.job!)
+ }
+ if(mode==='watch'||mode==='exercise'){
+  const clock=byId(mode==='watch'?'until':'drillTime')
+  if(clock&&s.rank<10)clock.textContent=remaining(s)?'Осталось • '+timeText(remaining(s))+(ms-touched>30000&&!guest?' • пауза':''):'Время отслужено'
+  const submit=byId('submitDuty') as HTMLButtonElement|null
+  if(submit)submit.disabled=!qualified(s)
  }
  game?.draw(t)
  byId('loading')?.remove()
@@ -460,6 +523,7 @@ function broadcast(full:boolean){
 
 function receive(id:number,msg:Packet){
  if(!msg||typeof msg!=='object'||!room||!coop)return
+ if(!guest&&msg.kind==='active'){activity();return}
  if(msg.kind==='chat'&&typeof msg.text==='string'){
   const slot=guest?(msg.slot??0):id
   incoming(slot,msg.text)
@@ -476,7 +540,9 @@ function receive(id:number,msg:Packet){
   if(msg.state&&msg.state.version===1&&msg.state.soldiers?.length===people.length){
    const before=[s.rank,s.serial,s.jobs.length,s.log[0]] as const
    const event=s.event
+   const oldScore=s.service.score,oldPass=s.service.certified
    s=msg.state
+   if(mode==='watch'&&(oldScore!==s.service.score||oldPass!==s.service.certified))program()
    if(!playing){
     const lead=remotes.find(r=>r.avatar.slot===0)?.avatar
     if(lead){p.x=lead.x;p.z=lead.z;p.yaw=lead.yaw
@@ -504,6 +570,7 @@ function receive(id:number,msg:Packet){
    if(a.type==='swap'&&!Number.isSafeInteger(a.replace))return
    const before=[s.rank,s.serial,s.jobs.length,s.log[0]] as const
    if(apply(s,a,id)){
+    if(mode==='watch')program()
     if(before[1]!==s.serial&&['talk','manual'].includes(mode))close()
     progress(...before)
     if(a.type==='order'&&mode==='orders')orders()

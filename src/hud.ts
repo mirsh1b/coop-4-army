@@ -1,4 +1,5 @@
 import {dist,pt,line,places,buildings,front,clock,clamp,type Point} from './map.ts'
+import {passed,reportId,remaining,timeText} from './service.ts'
 import {people,ranks} from './content.ts'
 import {cur,currentJob,shift,xpCap,type State} from './sim.ts'
 import {esc,key,board,ico,mapDraw,objective} from './design.ts'
@@ -11,7 +12,7 @@ const actionNames:Record<string,string>={bunk:'Поспать 2 часа',bath:'
 export type Interaction={id:string,name:string,npc?:number}
 export function nearest(s:State,p:Avatar):Interaction|undefined{
  const t=cur(s)
- const goal=objective(s)
+ const goal=t?.kind==='talk'?s.soldiers[Number(t.target)]:t&&!['duty','sign','replace'].includes(t.kind)?places[t.target]:undefined
  if(t&&goal&&t.kind!=='order'&&dist(p,goal)<2.57&&line(p,goal,s.rank)){
   if(t.kind==='talk')return {id:'talk',npc:Number(t.target),name:people[Number(t.target)].name+' • Обратиться'}
   return {id:'manual',name:t.title}
@@ -51,8 +52,9 @@ function set(id:string,html:string){
 }
 export function updateHud(s:State,p:Avatar,remotes:Remote[],view:View,coop:boolean){
  const t=cur(s),job=currentJob(s),q=waypoint(s,p),tar=nearest(s,p)
- const detail=job?phase(s,s.jobs.indexOf(job)):t&&['sign','order','replace'].includes(t.kind)?'Q   /   Открыть командование':t?.detail||'Q   /   Издать указ'
- set('mission',`<div class="eyebrow">${ico('paper')} ${job?'Идёт выполнение':'Текущее задание'}</div><h3>${t?.title||'Свободная служба'}</h3><div>${detail}</div>`)
+ const patrol=s.service.patrol[0]
+ const detail=patrol?'Следуй к отметке • '+places[patrol].name:job?phase(s,s.jobs.indexOf(job)):t&&['sign','order','replace'].includes(t.kind)?'Q   /   Открыть командование':t?.detail||'Q   /   Издать указ'
+ set('mission',`<div class="eyebrow">${ico('paper')} ${job?'Идёт выполнение':'Текущее задание'}</div><h3>${patrol?'Обход • пункт '+(6-s.service.patrol.length)+' / 5':t?.title||'Свободная служба'}</h3><div>${detail}</div><div class="serviceLine">${key('V')} Смена ${s.rank<10?timeText(remaining(s))+' • '+passed(s)+'/3':'★'}</div>${reportId(s)>=0?'<div class="serviceLine">'+key('B')+' Входящий рапорт</div>':''}`)
  set('time',`${ico('time')} <b>${clock(s.minutes)}</b> <span>День ${s.day} • ${shift(s.minutes)}</span>`)
  set('rank',`${board(s.rank)}<div><div class="eyebrow">${coop?'Общее звание':'Звание'} ${s.rank} / 10</div>
  <h3>${ranks[s.rank-1].title}</h3><div class="xp"><i style="width:${s.rank===10?100:s.xp/xpCap(s)*100}%"></i></div></div>`)

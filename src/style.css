@@ -164,3 +164,26 @@ kbd{font:700 13px var(--body);min-width:24px;padding:2px 5px;color:inherit;text-
 #notices>div{overflow-wrap:anywhere}
 #chatlog p{font-size:16px;margin:6px 0}
 #invite{user-select:all}
+
+.serviceLine{border-top:1px solid #e8cb8963;margin-top:8px;padding-top:7px;display:flex;align-items:center;gap:7px;color:var(--gold)}
+.courseGrid,.exerciseGrid{display:grid;grid-template-columns:repeat(var(--cols,3),1fr);gap:10px;margin:12px 0}
+.course{background:#46503a;flex-direction:column;align-items:flex-start;text-align:left;justify-content:space-between;padding:18px;gap:10px;min-height:145px;border-top:4px solid #a68d51}
+.course.checked,.exerciseGrid .picked{background:#67794a}
+.course span{font:400 16px/1.26 var(--body);text-transform:none;letter-spacing:0}
+.course b,.course strong{font:700 19px/1.16 var(--poster)}
+.course strong{color:var(--gold)}
+.dutybar{display:flex;justify-content:space-between;gap:12px;color:#8c2016;font:bold 17px var(--body);align-items:center}
+.cargo{font:700 42px var(--poster);background:#b4a57742;padding:32px;text-align:center;text-transform:uppercase}
+.exerciseGrid button{min-height:52px;padding:10px 8px;line-height:1.28}
+.exerciseGrid button.selected{background:#b32819;outline:3px solid #d5983c}
+.drillFeedback{padding:9px 0;font-weight:bold;color:#8a2918}
+.balance{text-align:center;background:#394731;color:var(--paper);font:bold 17px var(--body);padding:10px}
+.balance b{display:block;color:var(--gold);font:700 24px var(--poster)}
+.low{background:#932718}
+.circuit{max-width:min(360px,39vh);margin:auto}
+.circuit .exerciseGrid{gap:2px}
+.circuit button{aspect-ratio:1;padding:0;min-height:0;display:block}
+.circuit button span,.circuit button svg{display:block;width:100%;height:100%}
+.circuit button.lit{background:#657840;color:#ffd168}
+summary{cursor:pointer;font-weight:bold}
+@media(max-width:720px){.courseGrid{grid-template-columns:1fr}.exerciseGrid button{font-size:13px}.course{min-height:90px}}

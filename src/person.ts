@@ -1,3 +1,4 @@
+import {prop} from './models.ts'
 import * as T from 'three'
 import {group,ball,cyl,box,rod,star,bake,discard} from './art.ts'
 
@@ -60,6 +61,7 @@ export function human(parent:T.Object3D,id:number,rank:number,female=false,look=
   star(shirt,brass,.112,.361,.17,.052)
  }
  bake(shirt)
+ if(!doctor&&!cook)prop(shirt,rank>=6?'OfficerKit':'Rucksack',0,.405,-.201,.94)
  // Hinged arms and boots
  for(const s of [-1,1]){
   const arm=group(body,s*(female?.272:.303),.58,0);arms.push(arm)
@@ -124,7 +126,7 @@ export function human(parent:T.Object3D,id:number,rank:number,female=false,look=
   cyl(cap,coat,0,0,0,.228,.123,.149).scale.z*=1.13
   for(const s of [-1,1])ball(cap,coat,s*.056,.054,.015,.072,.049,.21)
   star(cap,edge,0,-.003,.233,.056)
- }else{
+ }else if(!prop(face,'Cap'+(rank<6?0:rank<8?1:2),0,.278,-.014)){
   const cap=group(face,0,.283,-.01);cap.rotation.x=.06
   cyl(cap,rank>=8?'#263834':edge,0,-.012,0,.23,.094,.24,16)
   cyl(cap,coat,0,.062,.013,.238,.084,.304,16)

@@ -1,4 +1,6 @@
-import {ranks,people,chapters,decrees} from './content.ts'
+import {catalog,credit,reportId,newService,patrolRoute,qualified,type Service} from './service.ts'
+import {ranks,people,chapters,decrees,type Task} from './content.ts'
+import {incidents} from './jokes.ts'
 import {dist,places,pt,route,clamp,clock,type Point} from './map.ts'
 
 export type Soldier=Point & {
@@ -10,12 +12,17 @@ export type Mission={
  phase:'march'|'work', duration:number, issuer:number
 }
 export type State={
- version:number,rank:number,step:number, minutes:number,day:number, soldiers:Soldier[],
+ service:Service,version:number,rank:number,step:number, minutes:number,day:number, soldiers:Soldier[],
  rep:number,anger:number,discipline:number, xp:number, rub:number, issued:number, items:string[], medals:string[],
  jobs:Mission[], stance:'regular'|'bonus'|'harsh', log:string[], decree:number, food:number, energy:number, clean:number, cat:number, event:number, news:string,
  fired:number[], completed:string[], serial:number
 }
 export type Action=
+ | {type:'drill',id:number,rank:number,token:number}
+ | {type:'report',id:number,choice:number,rank:number}
+ | {type:'patrol',rank:number}
+ | {type:'visit',rank:number,key:string}
+ | {type:'certify',rank:number}
  | {type:'advance',seq:number,style?:number}
  | {type:'bond',id:number,style:number,n:number}
  | {type:'order',crew:number[],decree?:number,seq:number}
@@ -25,7 +32,11 @@ export type Action=
  | {type:'stance',value:State['stance']}
  | {type:'swap',id:number,replace:number}
  | {type:'cancel',index:number}
-export const cur=(s:State)=>chapters[s.rank-1].tasks[s.step]
+export function cur(s:State):Task{
+ const list=chapters[s.rank-1].tasks
+ if(s.rank<10&&s.step===list.length-1&&!s.service.certified)return {kind:'duty',done:'Смена сдана.',title:'Закрой смену',detail:'V • Выполни программу и сдай смену.',target:'yard'}
+ return list[s.step]
+}
 export const currentJob=(s:State)=>s.jobs.find(j=>j.career)
 export const rankName=(n:number)=>ranks[n-1]?.title||'Вольнонаёмный'
 export const xpCap=(s:State)=>chapters[s.rank-1].tasks.length*100
@@ -41,7 +52,7 @@ export function initial():State {
   return {...pt(home.x,home.z),rank:p.rank,job:p.job,site:p.site,home:pt(home.x,home.z),path:[],yaw:i?Math.atan2(-home.x,-home.z):0,
    wait:i%5+3,move:false,mode:'idle',loyal:false,sacked:false,trust:0,quotes:0}
  })
- return {version:1,rank:1,step:0,minutes:8*60+45,day:1,soldiers,
+ return {service:newService(),version:1,rank:1,step:0,minutes:8*60+45,day:1,soldiers,
   rep:50,anger:0,discipline:60,xp:0,rub:3,issued:0,items:['Военный билет'],medals:[],
   jobs:[],stance:'regular',log:[],decree:0,food:90,energy:100,clean:80,cat:0,event:-1,news:'',fired:[],completed:[],serial:0}
 }
@@ -77,7 +88,7 @@ function advance(s:State,style=0){
  if(t.kind==='sign'){s.anger+=1; s.issued++}
  s.rub+=s.rank;s.step++;s.xp+=100
  if(s.step===chapters[s.rank-1].tasks.length) {
-  s.rank++;s.step=0;s.xp=0
+  s.rank++;s.step=0;s.xp=0;s.service=newService()
   record(s,'Повышение • '+rankName(s.rank))
   if(s.rank===2)award(s,'Одна лычка — уже власть')
   if(s.rank===4)add(s,'Свисток')
@@ -141,8 +152,37 @@ export function apply(s:State,a:Action,issuer=0):boolean {
  const t=cur(s)
  if('seq' in a && a.seq!==s.serial)return false
  switch(a.type){
+ case 'report':{
+  if(a.rank!==s.rank||a.id<0||reportId(s)!==a.id||![0,1,2].includes(a.choice))return false
+  s.service.resolved=Math.floor(s.service.time/53)
+  s.service.report++
+  if(a.choice===0){s.anger++;s.rep=Math.max(0,s.rep-2);s.discipline=Math.min(100,s.discipline+5)}
+  if(a.choice===1)s.rub+=8
+  if(a.choice===2){s.rep=Math.min(100,s.rep+5);s.discipline=Math.max(0,s.discipline-2)}
+  record(s,incidents[a.id][4+a.choice])
+  if(s.service.report===4)award(s,'Телефон доверия')
+  return true}
+ case 'patrol':
+  if(a.rank!==s.rank||s.service.patrol.length)return false
+  s.service.patrol=patrolRoute(s);return true
+ case 'visit':
+  if(a.rank!==s.rank||!s.service.patrol.length||s.service.patrol[0]!==a.key)return false
+  s.service.patrol.shift()
+  if(!s.service.patrol.length){credit(s,1);s.rub+=4;record(s,'Обход завершён')}
+  return true
+ case 'drill':
+  if(a.rank!==s.rank||!catalog(s.rank).includes(a.id)||[1,11].includes(a.id)||s.service.tokens[issuer]!==a.token)return false
+  s.service.tokens[issuer]++;credit(s,a.id);s.rub+=2
+  if(a.id===7||a.id===12){s.discipline=Math.min(100,s.discipline+2);s.rep=Math.min(100,s.rep+1)}
+  if(s.service.score===15)award(s,'Передовик смены')
+  return true
+ case 'certify':
+  if(a.rank!==s.rank||t?.kind!=='duty'||!qualified(s))return false
+  s.service.certified=true;record(s,'Аттестация пройдена')
+  if(cur(s)?.kind==='talk'){const n=s.soldiers[Number(cur(s).target)];walk(n,n.home)}
+  return true
  case 'advance':
-  if(!t||t.kind==='order'||t.kind==='replace'||(a.style!==undefined&&![0,1,2].includes(a.style)))return false
+  if(!t||t.kind==='duty'||t.kind==='order'||t.kind==='replace'||(a.style!==undefined&&![0,1,2].includes(a.style)))return false
   advance(s,a.style);return true
  case 'bond': {
   const n=s.soldiers[a.id]
@@ -232,7 +272,7 @@ function complete(s:State,j:Mission){
  s.jobs.splice(s.jobs.indexOf(j),1)
  if(j.site==='bowl2'&&j.crew.includes(0))award(s,'Карма')
  if(j.career)advance(s)
- else{ s.rub+=3;s.decree++;if(s.decree===5)award(s,'Издатель указов') }
+ else{ credit(s,11);s.rub+=3;s.decree++;if(s.decree===5)award(s,'Издатель указов') }
  record(s,j.text)
 }
 export function shift(minutes:number){
@@ -248,7 +288,8 @@ function routine(s:State,n:Soldier,i:number){
  if(time==='Отбой')return pt(-25+(i%5-2)*1.5,-13+Math.floor(i/5)*.8)
  return n.home
 }
-export function tick(s:State,dt:number,player:Point,held=-1){
+export function tick(s:State,dt:number,player:Point,held=-1,onDuty=true){
+ if(onDuty)s.service.time+=dt
  s.minutes+=dt*1.12
  if(s.minutes>=1440){s.day++;s.minutes-=1440}
  s.food=Math.max(0,s.food-dt*.077);s.energy=Math.max(0,s.energy-dt*.06);s.clean=Math.max(0,s.clean-dt*.045)

@@ -1,3 +1,4 @@
+import {serveShift} from './shift.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {apply,candidates,cur,free,initial,tick,under,currentJob} from '../src/sim.ts'
@@ -16,6 +17,7 @@ test('one shared career, no duplicate awards, real marches, full succession',()=
  assert.equal(under(s).length,0)
  let n=0
  while(s.rank<10 && n++<75){
+  if(cur(s).kind==='duty')serveShift(s)
   const task=cur(s),seq=s.serial
   const a=task.kind==='order'?{type:'order',crew:free(s).slice(0,task.count),seq}:
     task.kind==='replace'?{type:'replace',id:candidates(s)[0],seq}:{type:'advance',seq}

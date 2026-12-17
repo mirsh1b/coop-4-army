@@ -41,9 +41,9 @@ export function phase(s:State,i:number){
 export function journal(s:State){
  const chapter=chapters[s.rank-1]
  return sheet('Журнал службы',`<div class="split"><div><h3>${chapter.name}</h3>
- ${chapter.tasks.map((t,i)=>`<div class="objective ${s.step===i?'today':''}">${i<s.step?'✓':i===s.step?'◆':'○'} &nbsp; ${i>s.step?'Далее по приказу':t.title}${i===s.step?'<p>'+t.detail+'</p>':''}</div>`).join('')}
+ ${chapter.tasks.map((t,i)=>`<div class="objective ${s.step===i?'today':''}">${i<s.step?'✓':i===s.step?'◆':'○'} &nbsp; ${i>s.step?'Далее по приказу':i===s.step?cur(s).title:t.title}${i===s.step?'<p>'+cur(s).detail+'</p>':''}</div>`).join('')}
  ${s.rank===10?'<p>Часть под твоим началом. Открывай Q, чтобы отдавать приказы.</p>':''}
- <div class="actions">${btn('map','Карта','mark')}${s.rank>1?btn('orders','Приказы','paper'):''}</div>${listJobs(s)}</div>
+ <div class="actions">${btn('map','Карта','mark')}${s.rank>1?btn('orders','Приказы','paper'):''}</div>${btn('watch','Смена • V','time','quiet')}${listJobs(s)}</div>
  <div><h3>Сводка</h3>${s.log.map(r=>'<p class="entry">'+esc(r)+'</p>').join('')||'Здесь появятся записи по мере службы.'}</div></div>`,true)
 }
 export function commandPanel(s:State,tab:string,selected:number[],side:number,focused:number){
@@ -89,5 +89,5 @@ export function commandPanel(s:State,tab:string,selected:number[],side:number,fo
  <b>${n.loyal?'★ ':''}${people[i].name}</b><small>${busy?'В наряде':n.mode==='follow'?'Идёт за тобой':rankName(n.rank)}</small></button>`
  }).join('')}</div>
  <div>${body}<div class="fine">Доступно мест в наряде • ${max} из ${ranks[s.rank-1].slots}</div>
- ${listJobs(s)}</div></div>`,true)
+ ${btn('watch','Смена • V','time','quiet')}${listJobs(s)}</div></div>`,true)
 }

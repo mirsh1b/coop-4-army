@@ -120,7 +120,7 @@ export const people:Person[]=[
  'В лесу нашли странный след. Пошли по нему и нашли себя вчерашних.',
  'У нас учебная тревога. Я уже полгода учусь тревожиться, и получается заебись.']}
 ]
-export type Kind='talk'|'scrub'|'tap'|'time'|'order'|'replace'|'sign'
+export type Kind='duty'|'talk'|'scrub'|'tap'|'time'|'order'|'replace'|'sign'
 export type Task={kind:Kind,target:string|number,title:string,detail:string,done:string,tool?:string,count?:number}
 const talk=(target:number,title:string,detail:string,done:string):Task=>({kind:'talk',target,title,detail,done})
 const work=(target:string,kind:'scrub'|'tap'|'time',title:string,detail:string,tool:string,done:string):Task=>({kind,target,title,detail,tool,done})

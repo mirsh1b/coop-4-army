@@ -36,7 +36,7 @@ export function menu(saved:boolean,sound:boolean){
    </nav>
   </div>
   <div class="corners">${btn('sound','',sound?'sound':'mute')}${btn('full','','full')}</div>
-  <div class="edition">В/Ч 404 &nbsp; • &nbsp; ИЗДАНИЕ 01</div>
+  <div class="edition">В/Ч 404 &nbsp; • &nbsp; ИЗДАНИЕ 02</div>
   <div class="rating">18+</div>
  </div>`
 }
@@ -51,8 +51,9 @@ export function rankCard(r:number){
  <div class="ledger"><div><b>Форма</b> ${a.gear}</div><div><b>Место</b> ${a.room}</div><div><b>В наряде</b> До ${a.slots} чел.</div></div>`
 }
 export function objective(s:State):Point|undefined{
+ if(s.service.patrol.length)return places[s.service.patrol[0]]
  const t=cur(s)
- if(!t)return
+ if(!t||t.kind==='duty')return
  if(t.kind==='talk')return s.soldiers[Number(t.target)]
  if(t.kind==='replace'||t.kind==='sign')return
  return places[t.target]
