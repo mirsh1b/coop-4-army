@@ -1,0 +1,23 @@
+{
+  "name": "chast-404",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build --base ./",
+    "start": "node server.mjs",
+    "test": "node --experimental-strip-types --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "three": "0.180.0",
+    "ws": "^8.18.3",
+    "@fontsource/oswald": "^5.2.5",
+    "@fontsource/pt-sans": "^5.2.5"
+  },
+  "devDependencies": {
+    "vite": "^7.2.0",
+    "typescript": "~5.9.3",
+    "@types/three": "0.180.0"
+  }
+}

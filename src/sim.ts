@@ -1,0 +1,270 @@
+import {ranks,people,chapters,decrees} from './content.ts'
+import {dist,places,pt,route,clamp,clock,type Point} from './map.ts'
+
+export type Soldier=Point & {
+ rank:number, job:string, site:string, home:Point, path:Point[], yaw:number, wait:number, move:boolean,
+ mode:'idle'|'walk'|'work'|'follow'|'post'|'salute', loyal:boolean, sacked:boolean, quotes:number, trust:number
+}
+export type Mission={
+ name:string, site:string, crew:number[], career:boolean, text:string, elapsed:number,
+ phase:'march'|'work', duration:number, issuer:number
+}
+export type State={
+ version:number,rank:number,step:number, minutes:number,day:number, soldiers:Soldier[],
+ rep:number,anger:number,discipline:number, xp:number, rub:number, issued:number, items:string[], medals:string[],
+ jobs:Mission[], log:string[], decree:number, food:number, energy:number, clean:number, cat:number, event:number, news:string,
+ fired:number[], completed:string[], serial:number
+}
+export type Action=
+ | {type:'advance',seq:number,style?:number}
+ | {type:'bond',id:number,style:number,n:number}
+ | {type:'order',crew:number[],decree?:number,seq:number}
+ | {type:'replace',id:number,seq:number}
+ | {type:'unit',id:number,command:'follow'|'post'|'salute'|'free'|'assemble',point:Point}
+ | {type:'rest',site:string}
+ | {type:'cancel',index:number}
+export const cur=(s:State)=>chapters[s.rank-1].tasks[s.step]
+export const currentJob=(s:State)=>s.jobs.find(j=>j.career)
+export const rankName=(n:number)=>ranks[n-1]?.title||'Вольнонаёмный'
+export const xpCap=(s:State)=>chapters[s.rank-1].tasks.length*100
+export const fear=(s:State)=>clamp((s.rank-1)*11+s.anger,0,100)
+export const jobFor=(s:State,id:number)=>s.jobs.find(j=>j.crew.includes(id))
+export const commands=(s:State,id:number)=>s.soldiers[id]?.rank>0 && s.soldiers[id].rank<s.rank
+export const under=(s:State)=>s.soldiers.map((_,i)=>i).filter(i=>commands(s,i))
+export const free=(s:State)=>under(s).filter(i=>!jobFor(s,i))
+export const availableSlots=(s:State)=>ranks[s.rank-1].slots-s.jobs.reduce((n,j)=>n+j.crew.length,0)
+export function initial():State {
+ const soldiers:Soldier[]=people.map((p,i)=>{
+  const home=places[p.site]
+  return {...pt(home.x,home.z),rank:p.rank,job:p.job,site:p.site,home:pt(home.x,home.z),path:[],yaw:i?Math.atan2(-home.x,-home.z):0,
+   wait:i%5+3,move:false,mode:'idle',loyal:false,sacked:false,trust:0,quotes:0}
+ })
+ return {version:1,rank:1,step:0,minutes:8*60+45,day:1,soldiers,
+  rep:50,anger:0,discipline:60,xp:0,rub:3,issued:0,items:['Военный билет'],medals:[],
+  jobs:[],log:[],decree:0,food:90,energy:100,clean:80,cat:0,event:-1,news:'',fired:[],completed:[],serial:0}
+}
+function record(s:State,text:string){
+ s.log.unshift(clock(s.minutes)+'   '+text)
+ s.log.length=Math.min(25,s.log.length)
+}
+function award(s:State,title:string){
+ if(s.medals.includes(title))return
+ s.medals.push(title);record(s,'★ '+title)
+}
+function attitude(s:State,style:number){
+ s.rep=clamp(s.rep+[3,-3,1][style],0,100)
+ s.discipline=clamp(s.discipline+[0,3,-2][style],0,100)
+ s.anger=clamp(s.anger+[0,2,1][style],0,18)
+ if(s.rep>=90)award(s,'Батя')
+}
+function add(s:State,item:string){if(!s.items.includes(item))s.items.push(item)}
+function advance(s:State,style=0){
+ const t=cur(s)
+ if(!t)return
+ s.completed.push(t.title);s.serial++
+ record(s,t.title+'   +100 ОП')
+ if(t.kind==='talk'){
+  attitude(s,style)
+  s.soldiers[Number(t.target)].trust+=style===0?2:1
+  if(t.target===1){add(s,'Ёршик');add(s,'Ведро')}
+  if(t.target===7)add(s,'Нож')
+  if(t.target===5)add(s,'Валик')
+ }
+ if(t.target==='bowl2'){award(s,'Боевое крещение');s.clean=35}
+ if(t.target==='pot'&&t.kind==='order')award(s,'Картофельный магнат')
+ if(t.kind==='sign'){s.anger+=1; s.issued++}
+ s.rub+=s.rank;s.step++;s.xp+=100
+ if(s.step===chapters[s.rank-1].tasks.length) {
+  s.rank++;s.step=0;s.xp=0
+  record(s,'Повышение • '+rankName(s.rank))
+  if(s.rank===2)award(s,'Одна лычка — уже власть')
+  if(s.rank===4)add(s,'Свисток')
+  if(s.rank===6)add(s,'Пропуск в клуб')
+  if(s.rank===7)add(s,'Ключи от кабинета')
+  if(s.rank===8)add(s,'Пропуск в штаб')
+  if(s.rank===10){add(s,'Золотой ёршик');award(s,'Дослужился')}
+ }
+ const next=cur(s)
+ if(next?.kind==='talk'){
+  const n=s.soldiers[Number(next.target)]
+  walk(n,n.home);n.wait=8
+ }
+}
+
+function walk(n:Soldier,p:Point){
+ n.path=route(n,p);n.mode='walk'
+}
+function release(n:Soldier){n.mode='idle';n.path=[];n.wait=2;n.move=false}
+export const formation=(p:Point,k:number,len:number)=>{
+ if(len===1)return pt(p.x,p.z)
+ const cols=Math.min(4,len)
+ return pt(p.x+(k%cols-(cols-1)/2)*.86,p.z+Math.floor(k/cols)*.95)
+}
+function dispatch(s:State,job:Mission){
+ s.jobs.push(job)
+ job.crew.forEach((id,k)=>{
+  const n=s.soldiers[id]
+  walk(n,formation(places[job.site],k,job.crew.length))
+  n.wait=0
+ })
+ s.issued++
+ record(s,'Отдан приказ • '+job.name)
+}
+function replace(s:State,old:number,id:number){
+ const n=s.soldiers[old],a=s.soldiers[id]
+ const previous=n.job
+ n.rank=1;n.job='Вне штата';n.sacked=true;n.loyal=false;n.site='bench'
+ n.home=pt(10+(s.fired.length%4)*1.3,15+Math.floor(s.fired.length/4))
+ walk(n,n.home)
+ a.job=old===6?'Личный адъютант':previous
+ a.rank=Math.min(s.rank-1,people[old].rank)
+ a.site=people[old].site;a.home=pt(places[a.site].x,places[a.site].z)
+ a.loyal=true;a.trust+=4;a.sacked=false
+ walk(a,a.home)
+ s.fired.push(old)
+ record(s,people[old].name+' снят с поста • назначение: '+people[id].name)
+}
+export const candidates=(s:State)=>free(s).filter(id=>!s.soldiers[id].loyal&&!s.soldiers[id].sacked)
+export function apply(s:State,a:Action,issuer=0):boolean {
+ const t=cur(s)
+ if('seq' in a && a.seq!==s.serial)return false
+ switch(a.type){
+ case 'advance':
+  if(!t||t.kind==='order'||t.kind==='replace'||(a.style!==undefined&&![0,1,2].includes(a.style)))return false
+  advance(s,a.style);return true
+ case 'bond': {
+  const n=s.soldiers[a.id]
+  if(!n||n.quotes!==a.n||![0,1,2].includes(a.style))return false
+  n.quotes++;n.trust=clamp(n.trust+(a.style===1?-1:1),-10,30)
+  if(a.id===9){s.cat++;if(s.cat===3)award(s,'Служу коту')}
+  else attitude(s,a.style)
+  if(n.trust===4) {award(s,'Свои люди');s.rub+=5}
+  return true}
+ case 'order':{
+  if(!Array.isArray(a.crew)||!a.crew.length||a.crew.length>availableSlots(s)||a.crew.length!==new Set(a.crew).size||!a.crew.every(i=>free(s).includes(i)))return false
+  const side=a.decree===undefined?undefined:decrees[a.decree]
+  if(!side && (t?.kind!=='order'||currentJob(s)||a.crew.length!==t.count))return false
+  const [site,name,text]=side||[String(t.target),t.title,t.done]
+  const loyal=a.crew.filter(id=>s.soldiers[id].loyal||s.soldiers[id].trust>=3).length
+  const duration=Math.max(2.2,(side?7:4)+s.rank*.3-loyal*.75+(s.rep<25?2:0)-(side?a.crew.length*.6:0))
+  dispatch(s,{name,site,text,crew:[...a.crew],elapsed:0,duration,phase:'march',career:!side,issuer})
+  return true}
+ case 'replace':
+  if(t?.kind!=='replace'||!candidates(s).includes(a.id)||jobFor(s,Number(t.target)))return false
+  replace(s,Number(t.target),a.id);advance(s);return true
+ case 'unit': {
+  if(!free(s).includes(a.id)||!['follow','post','salute','free','assemble'].includes(a.command))return false
+  const n=s.soldiers[a.id]
+  release(n)
+  if(a.command==='assemble'){
+   if(!a.point||!Number.isFinite(a.point.x)||!Number.isFinite(a.point.z))return false
+   walk(n,pt(clamp(a.point.x,-47,47),clamp(a.point.z,-39,37)));n.mode='post'
+  }
+  else if(a.command!=='free')n.mode=a.command
+  n.wait=a.command==='follow'?0:5
+  return true}
+ case 'rest':{
+  if(a.site==='pot'||(a.site==='rest'&&s.rank>=6)){
+   if(s.rub<1)return false
+   s.food=100;s.energy=clamp(s.energy+12,0,100);s.rub--
+  }else if(a.site==='bunk'){
+   s.energy=100;s.minutes+=120
+  }else if(a.site==='bath'||a.site==='sink'){s.clean=100}
+  else if(a.site==='doc')s.energy=100
+  else return false
+  record(s,'Привал • '+places[a.site].name)
+  return true}
+ case 'cancel': {
+  const j=s.jobs[a.index]
+  if(!j)return false
+  j.crew.forEach(i=>release(s.soldiers[i]))
+  s.jobs.splice(a.index,1);record(s,'Отмена • '+j.name);return true}
+ }
+ return false
+}
+
+
+const notices=[
+ 'Внимание! Проводится проверка громкоговорителя. Кто не слышит, поднимите руку.',
+ 'Товарищи, найден правый сапог. Хозяину подойти к штабу на левой ноге.',
+ 'Кабачков! Выйди из медпункта. У тебя уже вырезали аппендицит. Во вторник. Дважды.',
+ 'На плацу забыли здравый смысл. Владелец, блядь, отзовись, он тут третий год лежит.',
+ 'Срочное объявление. Срочность закончилась, пока искали микрофон. Разойдись.',
+ 'Вчера в столовой видели мясо. Свидетелям явиться в санчасть для коллективного освидетельствования.',
+ 'Приказ о запрете слухов отменяется. По слухам.',
+ 'Пропал кот. Особые приметы — на кличку не отзывается, на командование плюёт. Очень похож на прапорщика.',
+ 'Кто подписал у дежурного мою фотографию «До приёма таблеток»? Зайдите, суки. Покажу после.',
+ 'Внимание. Прапорщик просит вернуть пропавший инвентарь. Себе. Домой. Адрес у водителя.',
+ 'В связи с нехваткой времени свободное время переносится на время вашего следующего свободного времени.',
+ 'Согласно новому приказу, смех без причины приравнивается к сокрытию причины.'
+]
+function complete(s:State,j:Mission){
+ for(const i of j.crew){release(s.soldiers[i]);s.soldiers[i].trust++}
+ s.jobs.splice(s.jobs.indexOf(j),1)
+ if(j.site==='bowl2'&&j.crew.includes(0))award(s,'Карма')
+ if(j.career)advance(s)
+ else{ s.rub+=3;s.decree++;if(s.decree===5)award(s,'Издатель указов') }
+ record(s,j.text)
+}
+export function shift(minutes:number){
+ return minutes<360||minutes>=1320?'Отбой':minutes<420?'Подъём':minutes<480?'Зарядка':minutes<540?'Завтрак':
+ minutes<600?'Построение':minutes<780?'Занятия':minutes<840?'Обед':minutes<1020?'Наряд':minutes<1140?'Отдых':minutes<1200?'Ужин':'Поверка'
+}
+function routine(s:State,n:Soldier,i:number){
+ if(i===9)return places[['tree','food','bench','post'][Math.floor(s.minutes/40)%4]]
+ if(!n.rank||s.rank===1&&i===0||n.loyal||i===6&&!n.sacked)return n.home
+ const time=shift(s.minutes)
+ if(['Завтрак','Обед','Ужин'].includes(time))return formation(places.food,i%12,12)
+ if(['Зарядка','Поверка','Построение'].includes(time))return formation(places.yard,i,19)
+ if(time==='Отбой')return pt(-25+(i%5-2)*1.5,-13+Math.floor(i/5)*.8)
+ return n.home
+}
+export function tick(s:State,dt:number,player:Point,held=-1){
+ s.minutes+=dt*1.12
+ if(s.minutes>=1440){s.day++;s.minutes-=1440}
+ s.food=Math.max(0,s.food-dt*.077);s.energy=Math.max(0,s.energy-dt*.06);s.clean=Math.max(0,s.clean-dt*.045)
+ const event=Math.floor((s.minutes+1440*s.day)/82)
+ if(event!==s.event){s.event=event;s.news=notices[event%notices.length]}
+ const focus=cur(s)?.kind==='talk'?cur(s).target:-1
+ for(const [i,n] of s.soldiers.entries()){
+  const job=jobFor(s,i)
+  n.move=false
+  if(i===held&&!job){n.yaw=Math.atan2(player.x-n.x,player.z-n.z);continue}
+  n.wait-=dt
+  if(!job&&n.mode==='follow'&&n.wait<0){
+   const f=pt(player.x+((i%3)-1)*1.25,player.z+1.5)
+   n.path=dist(f,n)>1.1?route(n,f):[]
+   n.wait=.7
+  }
+  if(n.path.length){
+   const p=n.path[0],d=dist(n,p)
+   const speed=job?4.7+n.rank*.1+(n.loyal?1:0):n.mode==='follow'?5:i===focus?3.5:1.55
+   const m=Math.min(1,dt*speed/(d||1))
+   if(d>.03)n.yaw=Math.atan2(p.x-n.x,p.z-n.z)
+   n.x+=(p.x-n.x)*m;n.z+=(p.z-n.z)*m;n.move=true
+   if(m>=1||d<.01)n.path.shift()
+   continue
+  }
+  if(job){n.mode=job.phase==='work'?'work':'salute';continue}
+  if(n.mode==='post'||n.mode==='follow')continue
+  if(n.mode==='salute'&&n.wait>0)continue
+  if(n.mode==='walk'||n.mode==='salute'){n.mode='idle';n.wait=2+i%4}
+  if(dist(n,player)<3.8){n.yaw=Math.atan2(player.x-n.x,player.z-n.z);continue}
+  const dest=i===focus?n.home:routine(s,n,i)
+  if(dist(n,dest)>2.5){walk(n,dest);n.wait=4}
+  else if(n.wait<=0&&i!==focus){
+   n.wait=4+(i%5)
+   const a=s.minutes*.12+i*2.7
+   walk(n,pt(dest.x+1.3*Math.cos(a),dest.z+Math.sin(a)))
+  }
+ }
+ for(const j of [...s.jobs]){
+  j.elapsed+=dt
+  if(j.phase==='march'){
+   if(j.crew.every(i=>!s.soldiers[i].path.length)){
+    j.phase='work';j.elapsed=0
+   }
+  }else if(j.elapsed>=j.duration)complete(s,j)
+ }
+}
+
