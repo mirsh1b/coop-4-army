@@ -2,6 +2,10 @@ import {prop} from './models.ts'
 import * as T from 'three'
 import {group,ball,cyl,box,rod,star,bake,texture,label,panel,poster,rng,drawStar,print} from './art.ts'
 import {buildings,posters,trees,lights,type Block,TAU} from './map.ts'
+import {ENTRANCE,WORLD_BOUNDS} from './interior-layout.ts'
+import {dressInterior,entrySign} from './interior-art.ts'
+import {dressCourtyard} from './courtyard-art.ts'
+import {canteenChairs,serviceCounterWidth} from './furniture-layout.ts'
 
 const white='#fbebca',red='#b03624',wood='#925632',dark='#343933',trim='#e1cca0',light='#fbf1d8',glass='#64848c',green='#4e634f'
 const roof='#5d554c',base='#918e7d'
@@ -81,12 +85,13 @@ function furniture(g:T.Group,b:Block){
    table(g,x,.9,1.5,4)
    for(const z of [-.4,.8,2.2]){
     cyl(g,white,x,.946,z,.22,.07);cyl(g,'#8e3717',x,.99,z,.19,.021)
-    mug(g,x-.4,.93,z);chair(g,x+1,z,-1.57);chair(g,x-1,z,1.57)
+    mug(g,x-.4,.93,z)
+    for(const seat of canteenChairs(x))chair(g,seat,z,seat>x?-Math.PI/2:Math.PI/2)
    }
   }
   label(g,'ХЛЕБ — ВСЕМУ ГОЛОВА',0,2.28,-d/2+.193,5,.75)
  }else if(id==='store'||id==='gate'){
-  stock(g,w,d);table(g,0,-d/2+1.9,Math.min(5,w-4),1.25)
+  stock(g,w,d);table(g,0,-d/2+1.9,serviceCounterWidth(b),1.25)
   for(let i=0;i<4;i++)box(g,white,Math.sin(i)*.2,.949+i*.018,-d/2+1.92,.449,.018,.55).rotation.y=i*.65
   label(g,id==='store'?'ВЫДАЧА ПО ВЕДОМОСТИ':'ПРЕДЪЯВИ ПРОПУСК',0,2.14,-d/2+.21,4.6,.64)
  }else if(['estate','hq','med','club'].includes(id)){
@@ -113,12 +118,11 @@ function furniture(g:T.Group,b:Block){
    box(g,'#843323',0,.073,.6,3,.03,d*.58)
    for(const s of [-1,1])box(g,'#df9f46',s*1.28,.096,.6,.072,.02,d*.54)
   }
- }else{
+ }else if(id==='heat'){
   for(const s of [-1,1]){
    const x=s*(w/2-1.5)
-   if(id==='bath')table(g,x,0,1.6,d-1.2,.52)
-   else for(const z of [-2,1.8]){
-    cyl(g,id==='heat'?'#514d43':'#5c7359',x,.9,z,.824,1.8)
+   for(const z of [-2,1.8]){
+    cyl(g,'#514d43',x,.9,z,.824,1.8)
     for(const y of [.3,1.4])cyl(g,dark,x,y,z,.853,.093)
    }
   }
@@ -130,11 +134,12 @@ function house(scene:T.Scene,b:Block,signs:T.Texture[]){
  const g=group(scene,x,0,z,a*Math.PI/2),top=id==='hq',floors=top?2:1,h=3.78*floors,f=d/2
  const wall=top?'#e1ac68':id==='med'?'#f4e3bf':id==='beds'?'#d69865':id==='wc'?'#aec4ac':id==='store'?'#b07651':id==='club'?'#e9b966':'#cabe92'
  const inside=group(g)
- furniture(inside,b);bake(inside)
+ inside.name='interior:'+id
+ furniture(inside,b);dressInterior(inside,b);bake(inside)
  box(g,wall,0,h*.5,-f,w,.001+h,.31)
  for(const s of [-1,1]){
   box(g,wall,s*w/2,h*.5,0,.32,h,d)
-  const m=s*(w+2.6)/4,l=(w-2.6)/2
+  const m=s*(w+ENTRANCE.width)/4,l=(w-ENTRANCE.width)/2
   box(g,wall,m,h*.5,f,l,h,.32)
   box(g,base,m,.286,f+.03,l,.552,.41)
   box(g,base,s*w/2,.27,0,.42,.55,d)
@@ -160,7 +165,7 @@ function house(scene:T.Scene,b:Block,signs:T.Texture[]){
    box(side,white,0,0,.073,.092,1.78,.05);box(side,white,0,.391,.074,1.739,.086,.07)
   }
  }
- box(g,wall,0,(h+2.64)/2,f,2.61,h-2.64,.32)
+ box(g,wall,0,(h+ENTRANCE.height)/2,f,ENTRANCE.width+.01,h-ENTRANCE.height,ENTRANCE.wall)
  box(g,white,0,2.698,f+.16,2.9,.184,.324)
  box(g,trim,0,h-.3,f+.122,w,.113,.211)
  box(g,white,0,h,0,w+.54,.171,d+.57)
@@ -190,6 +195,7 @@ function house(scene:T.Scene,b:Block,signs:T.Texture[]){
   label(g,'СЛУЖУ ОТЕЧЕСТВУ!',0,8.339,.02,11,.99)
  }
  label(g,name,0,top?3.5:3.119,f+.459,top?3.05:Math.max(2.435,name.length*.341),top?.839:.557)
+ entrySign(g,b)
  if(access>1)label(g,'ДОПУСК • '+access,-1.985,1.5,f+.415,1.023,.334,dark)
  if(id==='heat')for(const s of [-1,1]){
   cyl(g,red,2*s,6,-2,.71,12,.392)
@@ -200,16 +206,20 @@ function house(scene:T.Scene,b:Block,signs:T.Texture[]){
   const p=group(g,s*(w/2+.278),2.01,0,s*Math.PI/2)
   panel(p,signs[Math.abs(Math.round(x+z))%6],0,0,.013,1.76,2.64)
  }
- const door=group(g,0,0,f)
- for(const s of [-1,1]){
-  box(door,green,s*.636,1.324,.02,1.274,2.648,.164)
-  box(door,dark,s*.64,1.751,.117,1.033,.864,.056)
-  box(door,glass,s*.64,1.751,.14,.945,.788,.052)
-  box(door,trim,s*.199,1.02,.16,.054,.349,.091)
- }
- bake(door);bake(g)
+ const doorway=group(g,0,0,f+.252)
+ doorway.name='door:'+id
+ const leaves=[-1,1].map(s=>{
+  const leaf=group(doorway)
+  box(leaf,green,s*.652,ENTRANCE.height*.5,0,ENTRANCE.width*.5-.015,ENTRANCE.height,.133)
+  box(leaf,dark,s*.65,1.751,.078,1.033,.864,.056)
+  box(leaf,glass,s*.65,1.751,.102,.945,.788,.052)
+  box(leaf,trim,s*.199,1.02,.099,.054,.349,.091)
+  bake(leaf)
+  return {s,leaf}
+ })
+ bake(g)
  const plate=id==='estate'||id==='hq'?label(g,id==='hq'?'КОМАНДИР ЧАСТИ  ★  ВЫ':'ЛИЧНЫЙ КАБИНЕТ',1.62,1.161,-d/2+2.493,1.553,.361,dark):null
- return {door,inside,b,plate}
+ return {leaves,inside,b,plate}
 }
 
 
@@ -256,6 +266,7 @@ export function town(scene:T.Scene){
  terrain('#827f70',0,0,11,80,0)
  terrain('#8b887c',0,-2,32,14,.004)
  terrain('#949080',0,-17,29,14,.007)
+ dressCourtyard(ground,details)
  for(const b of buildings){
   const g=group(ground,b[2],0,b[3],b[6]*Math.PI/2),w=b[4],d=b[5]
   box(g,'#b3a68a',0,-.074,0,w+2.6,.182,d+3.1)
@@ -271,14 +282,17 @@ export function town(scene:T.Scene){
  for(let i=0;i<11;i++)box(ground,'#e6dcb9',0,.018,8+i*2.52,.149,.01,1.465)
  for(const s of [-1,1])box(ground,trim,4.87*s,.017,-.974,.094,.011,12.58)
  // Fence segments and a sentry gate
+ const {left,right,north,south}=WORLD_BOUNDS
  for(const s of [-1,1]){
-  for(let i=-48;i<48;i+=4){
+  const end=s===1?south:north,x=s===1?right:left
+  for(let i=left;i<right;i+=4){
    if(s===1&&Math.abs(i+2)<6)continue
-   box(ground,'#968f79',i+2,1.07,s===1?38:-40,3.965,2.14,.212)
-   box(ground,'#bdb79f',i,1.22,s===1?38:-40,.29,2.44,.32)
+   box(ground,'#968f79',i+2,1.07,end,3.965,2.14,.212)
+   box(ground,'#bdb79f',i,1.22,end,.29,2.44,.32)
   }
-  for(let i=-40;i<38;i+=4){
-   box(ground,'#988f75',48*s,1.09,i+2,.2,2.18,3.979);box(ground,base,48*s,1.23,i,.26,2.46,.3)
+  for(let i=north;i<south;i+=4){
+   const length=Math.min(south-i,4)
+   box(ground,'#988f75',x,1.09,i+length/2,.2,2.18,length-.021);box(ground,base,x,1.23,i,.26,2.46,.3)
   }
   box(details,'#784a38',s*4,2.54,36,.86,5.08,.89)
   box(details,light,s*4,5.078,36,1.15,.326,1.03)
@@ -286,6 +300,7 @@ export function town(scene:T.Scene){
  }
  box(details,green,0,1.57,37,8,3.15,.155)
  label(details,'ВОИНСКАЯ ЧАСТЬ № 404',0,4.577,36,7.37,.81).rotation.y=Math.PI
+ label(details,'ГРАНИЦА ЧАСТИ • ПРОХОДА НЕТ',0,1.65,35.87,4.7,.45).rotation.y=Math.PI
  for(let i=0;i<15;i++)box(details,i%2?white:red,(i-7)*.481,1.091,36,.487,.224,.153)
  if(!prop(details,'Transport',-13,0,24.5))truck(details,-13,24.5)
  prop(details,'Speaker',-8,4.59,8,1.3,1.57)
@@ -376,8 +391,8 @@ export function town(scene:T.Scene){
  }
  bake(treesG);bake(details);bake(ground)
  return {houses,flag,bulbs,animate(t:number,rank:number){
-  for(const {b,door,plate} of houses){
-   door.visible=rank<b[7]
+  for(const {b,leaves,plate} of houses){
+   for(const {s,leaf} of leaves)leaf.position.x=rank>=b[7]?s*(ENTRANCE.width/2+.04):0
    if(plate)plate.visible=rank>=(b[0]==='hq'?10:7)
   }
   const pos=flag.geometry.attributes.position

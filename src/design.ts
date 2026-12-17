@@ -1,5 +1,6 @@
 import {ranks} from './content.ts'
-import {buildings,dist,places,extras,type Point} from './map.ts'
+import {buildings,dist,places,roomAt,type Point} from './map.ts'
+import {paintField,paintWalk} from './field-map.ts'
 import {cur,type State} from './sim.ts'
 import type {Avatar,Remote} from './render.ts'
 
@@ -29,9 +30,7 @@ export function menu(saved:boolean,sound:boolean){
    <h1>СЛУЖУ<span>ОТЕЧЕСТВУ!</span></h1>
    <div class="dash"><i></i><b>★</b><i></i></div>
    <nav>
-    ${saved?btn('continue','Продолжить','play','prime'):''}
-    ${btn('new',saved?'Новая служба':'Начать службу',saved?'next':'play',saved?'':'prime')}
-    ${btn('coop','Совместная служба','team')}
+    ${btn('coop','Совместная служба • LAN','team','prime')}
     ${btn('options','Настройки','options')}
    </nav>
    <p class="menu-aside">${saved?'Личное дело нашли. Какого хрена оно было в столовой?':'На бумаге бардака нет. Бумагу, сука, не терять.'}</p>
@@ -59,37 +58,40 @@ export function objective(s:State):Point|undefined{
  if(t.kind==='replace'||t.kind==='sign')return
  return places[t.target]
 }
-export function mapDraw(canvas:HTMLCanvasElement,s:State,p:Avatar,remotes:Remote[],big=false,chartPoint?:Point|null){
+export function mapDraw(canvas:HTMLCanvasElement,s:State,p:Avatar,remotes:Remote[],big=false,chartPoint?:Point|null,walk:readonly Point[]=[],pin?:Point){
  const c=canvas.getContext('2d')!,w=canvas.width,h=canvas.height
  const k=big?w/110:w/53
  c.save();c.fillStyle=big?'#ddd5ac':'#23291f';c.fillRect(0,0,w,h)
  c.translate(w/2,h/2);c.scale(k,k)
- if(!big){c.rotate(p.yaw);c.translate(-p.x,-p.z)}
- c.fillStyle=big?'#c3ba94':'#545341';c.fillRect(-6,-40,12,78);c.fillRect(-19,-24,38,31)
- c.strokeStyle=big?'#5e583b35':'#c6c19720';c.lineWidth=.11
- for(let i=-50;i<=50;i+=5){c.beginPath();c.moveTo(i,-50);c.lineTo(i,50);c.moveTo(-50,i);c.lineTo(50,i);c.stroke()}
- c.strokeStyle=big?'#777258':'#bebe99';c.lineWidth=.43;c.strokeRect(-48,-40,96,78)
- function text(t:string,x:number,z:number,size:number,color:string,max=22){
-  c.font='700 '+size+'px Oswald';c.fillStyle=color;c.textAlign='center';c.textBaseline='middle'
-  c.fillText(t,x,z,max)
- }
- for(const b of buildings){
-  c.save();c.translate(b[2],b[3]);c.rotate(-b[6]*Math.PI/2)
-  c.fillStyle=big?s.rank<b[7]?'#864b36':'#45533b':'#9d9876'
-  c.fillRect(-b[4]/2,-b[5]/2,b[4],b[5])
-  c.fillStyle=big?'#eee6bd':'#e8e2c3';c.fillRect(-1.5,b[5]/2-.621,3,1.05);c.restore()
-  if(big)text(b[1],b[2],b[3]+1.85,1.97,'#fff2cb',b[6]%2?b[5]-.5:b[4]-1)
- }
  if(big){
-  for(const id of extras)text(places[id].name.toUpperCase(),places[id].x+(id==='statue'?-4.1:0),places[id].z,1.68,'#373823',13)
-  text('С',51,-37,2.4,'#842516')
+  paintField(c,s.rank)
+  paintWalk(c,p,walk)
+ }else{
+  c.rotate(p.yaw);c.translate(-p.x,-p.z)
+  c.fillStyle='#545341';c.fillRect(-6,-40,12,78);c.fillRect(-19,-24,38,31)
+  c.strokeStyle='#c6c19720';c.lineWidth=.11
+  for(let i=-50;i<=50;i+=5){c.beginPath();c.moveTo(i,-50);c.lineTo(i,50);c.moveTo(-50,i);c.lineTo(50,i);c.stroke()}
+  c.strokeStyle='#bebe99';c.lineWidth=.43;c.strokeRect(-48,-40,96,78)
+  for(const b of buildings){
+   c.save();c.translate(b[2],b[3]);c.rotate(-b[6]*Math.PI/2)
+   c.fillStyle='#9d9876';c.fillRect(-b[4]/2,-b[5]/2,b[4],b[5])
+   c.fillStyle=s.rank<b[7]?'#b16d56':'#e8e2c3';c.fillRect(-1.3,b[5]/2-.621,2.6,1.05);c.restore()
+  }
  }
  function dot(n:Point,r:number,color:string){
   c.fillStyle=color;c.beginPath();c.arc(n.x,n.z,r,0,Math.PI*2);c.fill()
  }
- for(const n of s.soldiers)dot(n,big?.555:.5,n.loyal?'#db702e':big?'#3c3929':'#fbf2de')
- for(const n of remotes)dot(n.avatar,1.12,'#57d6ec')
- const q=chartPoint===undefined?objective(s):chartPoint
+ const visibleOnChart=(point:Point)=>s.rank>=(roomAt(point,-.04)?.[7]??1)
+ for(const n of s.soldiers)if(visibleOnChart(n))dot(n,big?.555:.5,n.loyal?'#db702e':big?'#3c3929':'#fbf2de')
+ for(const n of remotes){
+  if(!visibleOnChart(n.avatar))continue
+  if(big){
+   c.fillStyle='#e9eed0';c.fillRect(n.avatar.x-1.13,n.avatar.z-1.13,2.26,2.26)
+   c.lineWidth=.29;c.strokeStyle='#2c5e65';c.strokeRect(n.avatar.x-1,n.avatar.z-1,2,2)
+  }else dot(n.avatar,1.12,'#57d6ec')
+ }
+ const target=chartPoint===undefined?objective(s):chartPoint
+ const q=target&&visibleOnChart(target)?target:undefined
  if(q){
   const d=dist(q,p),f=big?1:Math.min(1,23/d)
   const x=p.x+(q.x-p.x)*f,z=p.z+(q.z-p.z)*f
@@ -99,6 +101,11 @@ export function mapDraw(canvas:HTMLCanvasElement,s:State,p:Avatar,remotes:Remote
    c.lineWidth=.34;c.strokeStyle='#781f18';c.strokeRect(-2.6,-2.6,5.2,5.2)
   }else{c.fillStyle='#f6c355';c.fillRect(-1.5,-1.5,3,3)}
   c.restore()
+ }
+ if(pin){
+  c.save();c.strokeStyle='#f9ebce';c.lineWidth=.68;c.beginPath();c.arc(pin.x,pin.z,2.1,0,Math.PI*2);c.stroke()
+  c.strokeStyle='#1f665e';c.lineWidth=.37;c.stroke()
+  c.beginPath();c.arc(pin.x,pin.z,.61,0,Math.PI*2);c.stroke();c.restore()
  }
  c.save();c.translate(p.x,p.z);c.rotate(-p.yaw)
  c.fillStyle=big?'#07557c':'#fffad1';c.strokeStyle=big?'#fffad1':'#161813';c.lineWidth=.34

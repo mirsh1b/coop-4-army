@@ -1,0 +1,17 @@
+.lan-room-status {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:.35rem 1rem;
+  padding:.65rem .75rem;
+  border-left:5px solid var(--red);
+  background:#fff0c8;
+}
+.lan-room-status b{
+  color:#731b14;
+  font:700 1.16rem/1.1 var(--poster);
+}
+.lan-room-status span{font-weight:700}
+.lan-room-status[data-ready="true"]{border-left-color:#3b5630}
+.lan-room-status[data-ready="true"] b{color:#2e4924}

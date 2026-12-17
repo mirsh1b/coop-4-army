@@ -3,7 +3,7 @@ import {people} from './content.ts'
 import {commands,cur,fear,jobFor,rankName,type State} from './sim.ts'
 import {esc,key} from './design.ts'
 type Lines=[string,string[],string[]]
-const story:Record<number,Lines>={
+export const story:Record<number,Lines>={
  0:['Так. Ещё один подарок от военкомата. Фамилия, цель визита, на кой хрен нам такое счастье?',
  ['Прибываю для прохождения службы!','А здесь можно сдать обратный билет?','Здравствуйте. У вас тут на воротах «404». Я заблудился?'],
  ['О, целое предложение! Будешь переводить с сержантского на русский.','Сдай билет в третью кабинку. Тебя, сука, уже приняли по описи.','Всё верно. Часть не найдена. Домой, увы, тоже.']],
@@ -35,6 +35,11 @@ const cruelty=[
  ['Так уж и быть, оставлю тебе фамилию.','Назначаю виновным. За что — уточним к обеду.','Закрой рот по форме № 6. В трёх экземплярах.'],
  ['Сегодня я милостив. Можешь плакать сидя.','Я здесь, сука, и устав, и опечатка в нём.','Уволить гравитацию. Какого хрена я до сих пор хожу пешком?']
 ]
+export const ambientReactions={
+ lower:['Понял. [С облегчением записывает дату, когда вы были почти нормальным.]','Так точно! [Тихо] Сука, а ведь когда-то мы ели из одного котелка.','Есть! Если устав против, пусть, сука, пишет объяснительную.'],
+ boss:['Вот. Уже начинаешь производить впечатление человека.','Ты мне ещё прикажи. Приказ принял, переслал в корзину.','К стендапу готовишься? На вечерней поверке повторишь. Сто сорок раз.'],
+ peer:['Бля, нормальный разговор. Это потом из пайка вычтут?','Ты на кого голос повышаешь? У меня связи в столовой, я тебе весь изюм из компота выловлю.','[Молча протягивает номер санчасти.]']
+}
 export function lines(s:State,id:number,tool:string):Lines{
  const n=s.soldiers[id],p=people[id],k=n.quotes
  if(cur(s)?.kind==='talk'&&cur(s).target===id&&story[s.serial])return story[s.serial]
@@ -51,9 +56,7 @@ export function lines(s:State,id:number,tool:string):Lines{
  ['Расслабься. Садись, чай будешь?','Третья кабинка. Ёршик на складе. Дорогу знаешь.','А ведь я все эти годы ждал именно этого момента.'],
  ['Спасибо… Товарищ капитан, а почему в стакане ручка от ёршика?','Есть. Разрешите хотя бы попрощаться с семьёй?','Я понял. Можно я сам себя туда отправлю? Так не страшно.']]
  const replies=cruelty[s.rank-1]
- const end=lower?['Понял. [С облегчением записывает дату, когда вы были почти нормальным.]','Так точно! [Тихо] Сука, а ведь когда-то мы ели из одного котелка.','Есть! Если устав против, пусть, сука, пишет объяснительную.']:
- boss?['Вот. Уже начинаешь производить впечатление человека.','Ты мне ещё прикажи. Приказ принял, переслал в корзину.','К стендапу готовишься? На вечерней поверке повторишь. Сто сорок раз.']:
- ['Бля, нормальный разговор. Это потом из пайка вычтут?','Ты на кого голос повышаешь? У меня связи в столовой, я тебе весь изюм из компота выловлю.','[Молча протягивает номер санчасти.]']
+ const end=ambientReactions[lower?'lower':boss?'boss':'peer']
  return [intro+q,replies,end]
 }
 type DialogueKey=Pick<KeyboardEvent,'code'|'repeat'|'altKey'|'ctrlKey'|'metaKey'|'shiftKey'>
@@ -65,12 +68,13 @@ export function dialogueShortcut(mode:string,e:DialogueKey):string|undefined{
  if(mode==='answer'&&['Digit1','Enter','Space','KeyE'].includes(e.code))return 'close'
 }
 
-export function conversation(s:State,id:number,say:string,options:string[],selected?:Selection){
+export function conversation(s:State,id:number,say:string,options:string[],selected?:Selection,voiced=false){
  const n=s.soldiers[id]
  const chosen=selected?`<div class="dialogSelection" role="status">${key(String(selected.index+1))}<span><b>Ваш ответ</b>${esc(selected.text)}</span></div>`:''
  return `<div class="talkShade"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialogSpeaker" tabindex="-1">
  <div class="speaker"><b id="dialogSpeaker">★ &nbsp;${esc((n.rank?rankName(n.rank)+' ':'')+people[id].name)}</b><span>${esc(n.job)}</span></div>
  ${chosen}<p>${esc(say)}</p>
  <div class="choices">${options.map((t,i)=>`<button type="button" aria-keyshortcuts="${i+1}" data-a="${selected?'close':'say-'+i}">${key(String(i+1))}<span>${esc(t)}</span></button>`).join('')}</div>
+ ${voiced?'<button type="button" class="quiet" data-a="voiceStop">Остановить озвучку</button>':''}
  </div></div>`
 }

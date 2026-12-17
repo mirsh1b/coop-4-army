@@ -4,9 +4,11 @@ import {town} from './town.ts'
 import {bake,ball,box,cyl,discard,group,rng} from './art.ts'
 import {cat,cloth,human,type Human} from './person.ts'
 import {people} from './content.ts'
-import {clamp,dist,line,pt,type Point} from './map.ts'
+import {clamp,dist,line,local,pt,roomAt,type Point} from './map.ts'
+import {INTERIOR_LAYOUT} from './interior-layout.ts'
 import type {State} from './sim.ts'
 import {WebGLStartupError} from './startup-recovery.ts'
+import type {CutsceneCamera} from './cutscene-content.ts'
 export type Avatar=Point & {yaw:number,pitch:number,eye:number,walk:boolean,sprint:boolean,slot:number,tool:string}
 export type Remote={name:string,avatar:Avatar}
 export function cameraPoint(p:Point,yaw:number,forward:number,side=0){return pt(p.x-Math.sin(yaw)*forward+Math.cos(yaw)*side,p.z-Math.cos(yaw)*forward-Math.sin(yaw)*side)}
@@ -25,6 +27,7 @@ export class View {
  land:ReturnType<typeof town>
  sun=new T.DirectionalLight('#fff0d3',2.4)
  skyLight=new T.HemisphereLight('#fff6de','#cba675',1.72)
+ roomLights=[new T.PointLight('#ffe4b6',0,14,2),new T.PointLight('#ffe4b6',0,14,2)]
  night=new T.Color('#263548')
  day=new T.Color('#c0d8d5')
  fog=new T.FogExp2('#c0d8d5',.012)
@@ -50,7 +53,7 @@ export class View {
   this.sun.position.set(-23,46,26);this.sun.castShadow=true
   Object.assign(this.sun.shadow.camera,{left:-47,right:47,top:50,bottom:-50,near:.1,far:135})
   this.sun.shadow.mapSize.set(2048,2048);this.sun.shadow.bias=-.00023;this.sun.shadow.normalBias=.027
-  this.scene.add(this.skyLight,this.sun,this.sun.target,this.camera,this.clouds)
+  this.scene.add(this.skyLight,this.sun,this.sun.target,this.camera,this.clouds,...this.roomLights)
   this.sky=new T.Mesh(new T.SphereGeometry(139,24,16),new T.ShaderMaterial({
    side:T.BackSide,depthWrite:false,
    uniforms:{top:{value:new T.Color('#479bd2')},bottom:{value:this.fog.color}},
@@ -86,7 +89,16 @@ export class View {
   const v=new T.Vector3(p.x,h,p.z).project(this.camera)
   return {x:(.5+v.x*.5)*innerWidth,y:(.5-v.y*.5)*innerHeight,seen:v.z<1&&v.z>0&&Math.abs(v.x)<1&&Math.abs(v.y)<1}
  }
- private light(t:number,s:State,menu:boolean){
+ private light(t:number,s:State,menu:boolean,p:Point){
+  const indoors=menu?undefined:roomAt(p,.12)
+  this.roomLights.forEach((lamp,i)=>{
+   lamp.intensity=indoors?24+indoors[4]*1.18:0
+   if(indoors){
+    const fixture=local(indoors,(i===0?-1:1)*indoors[4]*.24,0)
+    lamp.position.set(fixture.x,2.94,fixture.z)
+    lamp.color.set(INTERIOR_LAYOUT[indoors[0]].lamp)
+   }
+  })
   const day=menu?1:clamp((Math.sin(s.minutes/720*Math.PI-Math.PI/2)+.18)*1.99,0,1)
   this.rainOn=!menu&&s.minutes>785&&s.minutes<840
   const sun=this.rainOn?.41:day
@@ -97,7 +109,7 @@ export class View {
   this.sky.material.uniforms.top.value.set('#101732').lerp(new T.Color('#358bcd'),sun)
   this.clouds.position.x=Math.sin(t*.02)*9
   this.land.animate(t,s.rank)
-  this.rain.visible=this.rainOn
+  this.rain.visible=this.rainOn&&!indoors
   if(this.rainOn){
    this.rain.position.set(this.camera.position.x,0,this.camera.position.z)
    const pos=this.rain.geometry.attributes.position
@@ -136,7 +148,7 @@ export class View {
   const m=bake(this.hands)!
   m.castShadow=false;m.receiveShadow=false
  }
- draw(t:number,dt:number,s:State,p:Avatar,remotes:Remote[],menu:boolean,target=-1){
+ draw(t:number,dt:number,s:State,p:Avatar,remotes:Remote[],menu:boolean,target=-1,shot?:CutsceneCamera){
   const cam=this.camera
   this.menuModels.forEach(({root,pose},i)=>{
    root.visible=menu
@@ -147,8 +159,11 @@ export class View {
   })
   let fov=menu?46:this.fov
   const shoulder=this.inspect?cameraPoint(p,p.yaw,2.4,0):cameraPoint(p,p.yaw,-3.15,.42)
-  const third=this.photo&&!menu&&target<0&&line(p,shoulder,s.rank,.16)
-  if(menu){
+  const currentRoom=roomAt(p,.08)
+  const third=this.photo&&!menu&&!shot&&target<0&&currentRoom===roomAt(shoulder,.08)&&line(p,shoulder,s.rank,.17)
+  if(shot){
+   cam.position.set(...shot.position);cam.lookAt(...shot.look);fov=shot.fov
+  }else if(menu){
    cam.position.set(-2.708+Math.sin(t*.173)*.092,1.215,9.42)
    cam.lookAt(-.75,2.822,-13)
    if(cam.aspect<1.6)cam.position.z+=Math.min(.83,(1.6-cam.aspect)*2.1)
@@ -157,7 +172,7 @@ export class View {
    const dir=Math.atan2(p.x-n.x,p.z-n.z)
    const range=target===9?1.39:1.481
    let pos=pt(n.x+range*Math.sin(dir),n.z+range*Math.cos(dir))
-   if(!line(n,pos,s.rank,.16))pos=p
+   if(!line(n,pos,s.rank,.16)||roomAt(pos,.08)!==currentRoom)pos=p
    cam.position.set(pos.x,height+.068,pos.z)
    cam.lookAt(n.x,height-.264,n.z);fov=47
    
@@ -171,9 +186,9 @@ export class View {
    if(third&&this.inspect)fov=56;else if(p.sprint)fov+=4
   }
   if(cam.fov!==fov){cam.fov=fov;cam.updateProjectionMatrix()}
-  this.light(t,s,menu)
+  this.light(t,s,menu,shot?cam.position:p)
   this.sky.position.copy(cam.position)
-  this.hands.visible=!menu&&!third&&target<0
+  this.hands.visible=!menu&&!shot&&!third&&target<0
   if(this.hands.visible){
    this.equip(s,p);this.hands.position.set(.03*Math.sin(this.bob)*(p.walk?1:.1),-.061+(p.walk?.022*Math.cos(this.bob*2):.009*Math.sin(t*2)),0)
   }
@@ -184,11 +199,17 @@ export class View {
     h?.destroy()
     this.actors[i]=h=def.look==='cat'?cat(this.scene):human(this.scene,i,n.rank,def.female,def.look)
    }
-   h.root.visible=menu?i!==3:dist(p,n)<58
+   const actor=shot?.actor?.id===i?shot.actor:undefined
+   h.root.visible=!!actor||(menu?i!==3:dist(shot?cam.position:p,n)<58)
    if(!h.root.visible)continue
-   h.root.position.set(n.x,0,n.z)
-   h.root.rotation.y=i===target?Math.atan2(p.x-n.x,p.z-n.z):n.yaw
-   h.pose(t+i,n.move,n.mode)
+   if(actor){
+    h.root.position.set(...actor.position);h.root.rotation.y=actor.yaw
+    h.pose(actor.seconds,actor.walking,actor.still||actor.walking?'idle':'speaking',.68)
+   }else{
+    h.root.position.set(n.x,0,n.z)
+    h.root.rotation.y=!shot&&i===target?Math.atan2(p.x-n.x,p.z-n.z):n.yaw
+    h.pose(t+i,n.move,n.mode)
+   }
   }
   const models=[...remotes.map(r=>r.avatar),p]
   for(const [i,h] of this.players)if(!models.some(m=>m.slot===i)){h.destroy();this.players.delete(i)}
@@ -198,7 +219,7 @@ export class View {
     h?.destroy();h=human(this.scene,30+m.slot,s.rank,m.slot%2===1)
     this.players.set(m.slot,h);h.root.position.set(m.x,0,m.z)
    }
-   h.root.visible=!menu&&(m!==p||third)
+   h.root.visible=!menu&&!shot&&(m!==p||third)
    if(!h.root.visible)continue
    h.root.position.lerp(new T.Vector3(m.x,Math.min(0,m.eye-1.6),m.z),m===p?1:Math.min(1,dt*14))
    h.root.rotation.y=m.yaw+Math.PI;h.pose(t,m.walk,'',m.sprint?1.4:1)

@@ -4,26 +4,49 @@ import '@fontsource/pt-sans/cyrillic-400.css'
 import '@fontsource/pt-sans/cyrillic-700.css'
 import '@fontsource/pt-sans/latin-400.css'
 import '@fontsource/pt-sans/latin-700.css'
-import {drill,watch} from './drills.ts'
-import {incidents} from './jokes.ts'
-import {newService,reportId,remaining,timeText} from './service.ts'
+import {drill,dutyClockLabel,watch} from './drills.ts'
+import {reportId} from './service.ts'
+import {readCareer,writeCareer,hasCareerBytes,TEAM_SAVE_V1,SOLO_SAVE_V1} from './career-store.ts'
 import {currentGoal,syncGoalCard} from './goal.ts'
+import {currentRankErrand,ERRAND_CHOICES} from './rank-errands.ts'
+import {syncRankLife} from './rank-life-ui.ts'
 import {dist,places} from './map.ts'
 import {loadModels} from './models.ts'
 import {createRenderer,View,type Avatar} from './render.ts'
 import type {Remote} from './render.ts'
 import {apply,autoCrew,candidates,cur,formation,free,initial,tick,under,availableSlots,type Action,type State} from './sim.ts'
-import {blocked,clamp,spawn,pt} from './map.ts'
-import {Room,guestName,validAvatar,type NetMode,type Packet,type RoomEndKind} from './net.ts'
+import {clamp,spawn,pt} from './map.ts'
+import {entranceDirectory,pairArrival,recoverWalkPoint,walkAvatar} from './interiors.ts'
+import {createWalkPreview} from './walk-route.ts'
+import {walkDistance} from './field-map.ts'
+import {createDoorPin} from './door-pin.ts'
+import {interiorActivity} from './interior-activity.ts'
+import {sharedInteriorStamps} from './interior-stamps.ts'
+import {atCheckpointDesk,checkpointInspection} from './checkpoint-inspection.ts'
+import {createInteriorVoiceCues} from './interior-voice.ts'
+import {Room,guestName,validAvatar,ROOM_CODE,ROOM_SEATS,type Packet,type RoomEndKind} from './net.ts'
+import {serverIsLan} from './lan-probe.ts'
 import {lobbyCopy,rosterAside,tryCopyInvite,type InviteKind} from './lobby-copy.ts'
+import './lan-room.css'
 import {btn,esc,key,menu,mapDraw} from './design.ts'
 import {chartGoal} from './chart.ts'
 import {byId,hud,screen,initHud,updateHud,notice,nearest} from './hud.ts'
 import {commandPanel,dossier,journal,phase,promotion,sheet} from './panels.ts'
 import {pauseMarkup,focusPauseDialog,wrapPauseTab} from './pause-ui.ts'
-import {conversation,dialogueShortcut,lines} from './talk.ts'
+import {pairedGameplay} from './pair-game.ts'
 import {Sound,minigame,tip} from './work.ts'
+import {configureVoice,getVoicePrefs,hasVoiceClip,npcVoiceCue,playVoice,replayVoice,setVoiceVisible,silenceVoice,stopVoice,voiceDurationMs,voiceUnlock} from './voice.ts'
+import {createPairArrival,pairArrivalCaption} from './voice-arrival.ts'
+import type {VoiceCue} from './voice-player.ts'
 import {people,decrees,ranks} from './content.ts'
+import {CutsceneSession} from './cutscene-session.ts'
+import {CutsceneOverlay} from './cutscene-view.ts'
+import {SharedDialogueHost,DIALOGUE_WINDOW_MS,acceptDialogueVersion,emptyDialogueVersion,
+ type DialogueCancellation,type DialogueVersion,type ResidentSceneWire,type Seat,type SharedDialogueInput,type SharedDialogueSource} from './shared-dialogue.ts'
+import {sharedDialogueMarkup,sharedDialogueShortcut} from './shared-dialogue-ui.ts'
+import {SharedDialogueLink} from './shared-dialogue-link.ts'
+import {prepareSharedDialogue,requiresSharedVote} from './shared-dialogue-game.ts'
+import {sharedDialogueCue,sharedDialogueVoiceChange} from './shared-dialogue-voice.ts'
 
 const canvas=byId('world') as HTMLCanvasElement
 const renderer=createRenderer(canvas)
@@ -36,11 +59,44 @@ function activity(){touched=performance.now()}
 window.addEventListener('keydown',activity)
 window.addEventListener('pointerdown',activity)
 window.addEventListener('mousemove',activity)
+function unlockFromInput(event:Event){
+ if(event.isTrusted&&!(event instanceof KeyboardEvent&&event.repeat))voiceUnlock()
+}
+window.addEventListener('pointerdown',unlockFromInput,{capture:true,passive:true})
+window.addEventListener('keydown',unlockFromInput,{capture:true,passive:true})
+window.addEventListener('click',unlockFromInput,{capture:true,passive:true})
+type DialogueVoice=VoiceCue|{npc:number,caption:string,eventId?:string}
+function cueFromVoiceDetail(detail:DialogueVoice|undefined){
+ if(!detail||typeof detail!=='object')return
+ if('npc' in detail){
+  const cue=npcVoiceCue(detail.npc,detail.caption)
+  if(cue)return {...cue,eventId:detail.eventId}
+ }else if(typeof detail.speakerId==='string'&&typeof detail.lineId==='string')return detail
+}
+function playVoiceEvent(event:Event){
+ const cue=cueFromVoiceDetail((event as CustomEvent<DialogueVoice>).detail)
+ if(cue)playVoice(cue)
+ else stopVoice()
+}
+function replayVisibleVoice(expected?:VoiceCue){
+ if(replayVoice(expected))return
+ const {enabled,volume}=getVoicePrefs()
+ notice(!enabled||volume===0?'Голоса выключены на этом устройстве. Включите их в настройках.':'В этой реплике нет озвучки.')
+}
+window.addEventListener('404-cutscene-voice',playVoiceEvent)
+window.addEventListener('404-cutscene-voice-stop',stopVoice)
+window.addEventListener('404-cutscene-voice-replay',event=>replayVisibleVoice((event as CustomEvent<VoiceCue>).detail))
+window.addEventListener('404-cutscene-voice-silence',silenceVoice)
+window.addEventListener('404-dialogue-voice',playVoiceEvent)
+window.addEventListener('404-dialogue-voice-stop',stopVoice)
+window.addEventListener('404-voice-unavailable',()=>notice('Не удалось воспроизвести голос. Текст реплики остаётся на экране.'))
+document.addEventListener('visibilitychange',()=>setVoiceVisible(!document.hidden))
+setVoiceVisible(!document.hidden)
 let s=initial()
 function fresh(slot=0):Avatar{return {...spawn,x:slot*1.25,slot,walk:false,sprint:false,tool:'',eye:1.655,yaw:0,pitch:0}}
 let p=fresh(),remotes:Remote[]=[]
 let mode='menu',playing=false,promote=false,coop=false,guest=false
-let target=-1,reply:string[]=[],reactions:string[]=[],sequence=0,quote=0
+const target=-1
 let tab='career',selected:number[]=[],side=0,focused=2
 let game:ReturnType<typeof minigame>|undefined
 const keys=new Set<string>()
@@ -48,25 +104,78 @@ let sensitivity=+(localStorage.getItem('404-mouse')||100)
 let captureCursor=localStorage.getItem('404-pointer-lock')!=='off'
 let releasingLock=false,lockWarning=false,dragging=false
 view.quality=+(localStorage.getItem('404-scale')||1);view.resize()
-const solo='unit404-1',multi='unit404-team-1'
-let room:Room|undefined,netType:NetMode='online',chat:string[]=[],pending='',netLast=0,netFull=0
-let hasLAN=false,guestSyncTimer=0,inviteCopyAttempt=0
-function readSave(saveKey=solo){
- try{
-  const v=JSON.parse(localStorage.getItem(saveKey)||'null')
-  if(v?.s?.version===1&&!v.s.service)v.s.service=newService()
-  if(v?.s?.service&&v.s.jobs?.some((j:{career:boolean})=>j.career)&&cur(v.s)?.kind==='duty')v.s.service.certified=true
-  if(v?.s?.version===1&&v.s.rank>0&&v.s.rank<=10&&v.s.soldiers?.length===people.length)return v as {s:State,p:Avatar}
- }catch{ /* A broken slot should not prevent a new game. */ }
+let room:Room|undefined,chat:string[]=[],pending='',netLast=0,netFull=0
+let lanStatus:'checking'|'ready'|'missing'='checking',lanRequest:AbortController|undefined,guestSyncTimer=0,inviteCopyAttempt=0
+let startedAsPair=false
+function readSave(key?:string){
+ const saved=readCareer(localStorage,key)
+ if(!saved)return
+ const position=recoverWalkPoint(saved.p,saved.s.rank)
+ return {...saved,p:{...saved.p,x:position.x,z:position.z}}
 }
+function pairReady(){return pairedGameplay(playing,p.slot,room?.slot,remotes.length===1?remotes[0].avatar.slot:undefined)}
+let cutsceneUIBlocked=false,preSceneFocus:HTMLElement|null=null,preSceneCanvasInert=false
+const cutsceneOverlay=new CutsceneOverlay(input=>{
+ if(!room||!coop||!playing)return
+ cutsceneSession.submit(input,guest?1:0,performance.now())
+},()=>{
+ if(guest&&room)cutsceneSession.leaveLocal(1,home)
+})
+const cutsceneSession=new CutsceneSession({
+ send:(wire,to)=>room?.send(wire,to),
+ show(scene,seat,now){
+  if(!cutsceneUIBlocked){
+   cutsceneUIBlocked=true
+   preSceneFocus=document.activeElement instanceof HTMLElement?document.activeElement:null
+   preSceneCanvasInert=canvas.inert
+   canvas.inert=true;screen.inert=true;dragging=false;keys.clear()
+   screen.dataset.sceneOwner='cutscene'
+   screen.classList.add('cutscene-underlay');hud.classList.add('cutscene-underlay')
+   if(document.pointerLockElement===canvas){releasingLock=true;document.exitPointerLock()}
+  }
+  cutsceneOverlay.show(scene,seat,now)
+ },
+ hide(reason){
+  cutsceneOverlay.end();cutsceneUIBlocked=false;keys.clear()
+  canvas.inert=preSceneCanvasInert||!!mode;screen.inert=false
+  if(screen.dataset.sceneOwner==='cutscene')delete screen.dataset.sceneOwner
+  screen.classList.remove('cutscene-underlay');hud.classList.remove('cutscene-underlay')
+  if(mode){
+   const fallback=screen.querySelector<HTMLElement>('button:not(:disabled),input:not(:disabled),[tabindex="-1"]')
+   ;(preSceneFocus?.isConnected?preSceneFocus:fallback)?.focus({preventScroll:true})
+  }else if(playing)canvas.focus({preventScroll:true})
+  preSceneFocus=null
+  if(reason==='ready-timeout'||reason==='vote-timeout')notice('Сцена закрыта: не дождались обоих игроков. Выбор не применён.')
+  if(reason==='skipped')notice('Сцену пропустили по согласию обоих.')
+  if(reason==='declined')notice('Необязательную сцену не запустили. Служба продолжается.')
+  if(reason==='disconnect')notice('Совместная сцена прервана: напарник отключился.')
+ },
+})
+function cutsceneIsActive(){return cutsceneSession.active}
+function cutscenePair(){return pairReady()}
+let sharedHost=new SharedDialogueHost(),sharedDialogue=emptyDialogueVersion()
+let sharedAttempt=0,sharedTimer=0,pendingSharedVote='',lastSharedVoiceEvent=''
+let sharedLink:SharedDialogueLink|undefined
+let declinedSharedErrand:number|undefined
 function save(){
- if(playing&&!guest)try{localStorage.setItem(coop?multi:solo,JSON.stringify({s,p}))}catch{notice('Сохранение недоступно в этом браузере.')}
+ if(playing&&!guest&&startedAsPair)try{writeCareer(localStorage,{s,p})}catch{notice('Сохранение недоступно в этом браузере.')}
 }
-function start(load=false){
- const v=load&&readSave()
- s=v?v.s:initial()
- p=v?{...v.p,slot:0}:fresh()
- playing=true;promote=false;height=velocity=0;initHud();close();save()
+const claimPairArrival=(()=>{
+ try{return createPairArrival(sessionStorage)}catch{return createPairArrival()}
+})()
+const interiorVoiceCue=createInteriorVoiceCues()
+function announceRoomNote(text:string){
+ const cue=room?interiorVoiceCue(room,text,playing&&coop&&!mode&&!cutsceneIsActive()&&!sharedDialogueIsVoting()):undefined
+ notice(text,cue?Math.max(4100,(voiceDurationMs(cue)??0)+350):undefined)
+ if(cue)playVoice(cue)
+}
+function playPairArrival(){
+ if(!room||!pairReady())return
+ const seat=guest?1:0
+ const paired=pairReady()
+ const cue=claimPairArrival({roomCode:room.code,seat,paired,rank:s.rank,serial:s.serial})
+ if(!cue)return
+ notice(pairArrivalCaption,7500);playVoice(cue)
 }
 function setCaptureCursor(value:boolean){
  captureCursor=value;lockWarning=false
@@ -82,48 +191,65 @@ function lock(){
  try{canvas.requestPointerLock()?.catch(lockDenied)}catch{lockDenied()}
 }
 function open(next:string,html:string){
+ if(next!=='shared-dialogue')releaseSharedDialogueUI()
+ if(mode==='options')stopVoice()
  if(next!=='exercise'){exercise?.end();exercise=undefined}
  mode=next;screen.innerHTML=html;keys.clear();hud.hidden=true;dragging=false;canvas.inert=true
  if(next!=='manual')game=undefined
- if(!['talk','answer'].includes(next))target=-1
  if(document.pointerLockElement===canvas){releasingLock=true;document.exitPointerLock()}
- if(next==='talk'||next==='answer')screen.querySelector<HTMLElement>('.dialog')?.focus({preventScroll:true})
 }
 function leaveSession(){
- save();clearTimeout(guestSyncTimer);guestSyncTimer=0
+ lanRequest?.abort();lanRequest=undefined
+ sharedInteriorStamps.reset()
+ checkpointInspection.reset()
+ stopVoice()
+ cutsceneSession.reset()
+ resetSharedDialogue()
+ save();activityLastRead.clear();clearTimeout(guestSyncTimer);guestSyncTimer=0
  const previous=room;room=undefined;previous?.close()
- chat=[];playing=false;promote=false;coop=false;guest=false;remotes=[]
+ chat=[];playing=false;promote=false;coop=false;guest=false;remotes=[];startedAsPair=false;inviteCopyAttempt++
 }
 function home(){
- leaveSession()
+ doorPin.clear();leaveSession()
  open('menu',menu(!!readSave(),sound.on))
 }
 function abortConnection(){
  leaveSession();lobby()
 }
-function close(){
+function close(capture=true){
+ if(mode==='shared-dialogue'&&sharedDialogueIsVoting())return
+ if(mode==='options')stopVoice()
  if(mode==='options'){
   if(playing)pause('options')
   else{home();screen.querySelector<HTMLButtonElement>('[data-a="options"]')?.focus()}
   return
  }
  if(mode==='connecting'){abortConnection();return}
+ if(mode==='room'&&!pairReady()){notice('Ждём напарника. Отправьте ему адрес игры и код комнаты.');return}
  if(!playing){home();return}
  if(promote){promote=false;open('promotion',promotion(s));sound.noise('stamp');return}
- exercise?.end();exercise=undefined;mode='';target=-1;game=undefined;screen.innerHTML='';hud.hidden=false;keys.clear()
- canvas.inert=false;canvas.focus({preventScroll:true});lock()
+ releaseSharedDialogueUI()
+ exercise?.end();exercise=undefined;mode='';game=undefined;screen.innerHTML='';hud.hidden=false;keys.clear()
+ canvas.inert=false;canvas.focus({preventScroll:true});if(capture)lock()
 }
 function pause(focus='close'){
+ stopVoice()
  open('pause',pauseMarkup(coop,captureCursor,room?.code))
  focusPauseDialog(screen,focus);save()
 }
 function settings(focus='close'){
+ const voice=getVoicePrefs()
  const keys=[['WASD','Движение'],['Shift','Бег'],['Ctrl','Присесть'],['Пробел','Прыжок'],['E','Действие'],['V','Программа смены'],['B','Входящий рапорт'],['Q','Приказы'],['M','Карта'],['J','Журнал'],['R','Личное дело'],['Tab','Вещи'],['C','Камера / форма'],['T','Чат в коопе'],['Esc','Меню / закрыть'],['← ↑ ↓ →','Обзор']]
- open('options',sheet('Настройки',`<div class="actions">${btn('sound','Звук '+(sound.on?'вкл.':'выкл.'),sound.on?'sound':'mute')}${btn('full','На весь экран','full')}</div>
+ open('options',sheet('Настройки',`<div class="actions">${btn('sound','Эффекты '+(sound.on?'вкл.':'выкл.'),sound.on?'sound':'mute')}${btn('full','На весь экран','full')}</div>
  <div class="ledger"><div><label for="sens"><b>Мышь</b></label><input type="range" min="25" max="200" value="${sensitivity}" id="sens"></div>
  <div><label for="quality"><b>Детализация</b></label><input type="range" min="50" max="125" step="5" value="${view.quality*100}" id="quality"></div></div>
  <p><label><input type="checkbox" id="pointerCapture" aria-describedby="pointer-help"${captureCursor?' checked':''}> Захватывать курсор в игре</label></p>
  <p id="pointer-help" class="fine">Без захвата: удерживайте кнопку мыши или используйте стрелки для обзора.</p>
+ <h3>Озвучка</h3>
+ <p><label><input id="voiceEnabled" type="checkbox"${voice.enabled?' checked':''}> Голоса персонажей</label></p>
+ <div class="ledger"><div><label for="voiceVolume"><b>Громкость голосов</b></label><input id="voiceVolume" type="range" min="0" max="100" step="5" value="${Math.round(voice.volume*100)}"></div></div>
+ <div class="actions">${btn('voicePreview','Проверить голос','sound')}${btn('voiceStop','Остановить озвучку','mute','quiet')}</div>
+ <p class="fine">Настройки действуют только на этом устройстве. Текст реплик всегда виден.</p>
  <h3>Управление</h3><div class="controls">${keys.map(([a,b])=>'<div>'+key(a)+' '+b+'</div>').join('')}</div>
  ${btn('close','Назад','back')}`))
  focusPauseDialog(screen,focus)
@@ -139,13 +265,41 @@ function orders(reset=true,id=-1){
 function inventory(){
  open('items',sheet('Вещмешок','<h3>В кармане '+s.rub+' ₽</h3><p>Выбери предмет для руки. Для задания нужный инструмент берётся автоматически.</p><div class="actions">'+s.items.map((v,i)=>btn('item-'+i,v,'',v===p.tool?'selected':'quiet')).join('')+'</div>'))
 }
+const chartPreview=createWalkPreview(.075,.6),doorPin=createDoorPin()
 function refreshChart(){
- const goal=chartGoal(s),status=byId('chartGoal')
+ const goal=chartGoal(s),status=byId('chartGoal'),routeText=byId('chartRoute'),list=byId('chartDoors')
+ const pin=doorPin.current(s.rank),point=pin?.point??goal.point
+ const walk=point?chartPreview(p,point,s.rank):[],meters=walkDistance(p,walk)
+ const routeLabel=walk.length===0?point?'К метке нет доступного маршрута.':'':meters<1?pin?'Выбранный вход рядом.':'Цель рядом.':
+  `${pin?'Ко входу «'+pin.name+'»':'Путь через проходы'} • ${Math.ceil(meters)} м`
  if(status.textContent!==goal.label)status.textContent=goal.label
- mapDraw(byId('chart') as HTMLCanvasElement,s,p,remotes,true,goal.point??null)
+ if(routeText.textContent!==routeLabel)routeText.textContent=routeLabel
+ if(list.dataset.rank!==String(s.rank)){
+  const doors=entranceDirectory(s.rank)
+  list.dataset.rank=String(s.rank)
+  byId('chartCount').textContent='Входы • '+doors.filter(d=>d.open).length+' / '+doors.length+' доступны'
+  list.innerHTML=doors.map(d=>d.open?
+   `<li><button type="button" class="chart-door-button" data-a="chartdoor-${d.id}" aria-pressed="false"><b>${esc(d.name)}</b><span>${esc(d.identifier)}${d.pair?' · А+Б':''}</span></button></li>`:
+   `<li class="chart-locked"><b>${esc(d.name)}</b> · допуск с ${d.rank} звания</li>`).join('')
+ }
+ const clear=byId('resetDoorPin') as HTMLButtonElement
+ clear.hidden=!pin
+ for(const button of list.querySelectorAll<HTMLButtonElement>('[data-a^="chartdoor-"]')){
+  const pressed=String(!!pin&&button.dataset.a==='chartdoor-'+pin.id)
+  if(pressed!==button.getAttribute('aria-pressed'))button.setAttribute('aria-pressed',pressed)
+ }
+ mapDraw(byId('chart') as HTMLCanvasElement,s,p,remotes,true,goal.point??null,walk,pin?.point)
 }
-function chart(){
- open('map',sheet('Схема части','<p id="chartGoal" role="status"></p><canvas id="chart" width="1100" height="850" aria-label="Схема части" role="img"></canvas><div class="fine">▲ Вы здесь · ◇ Текущая цель (если есть метка) · • Личный состав · Рыжие здания — нужен допуск</div>',true))
+function chart(focusObjective=false){
+ if(focusObjective)doorPin.clear()
+ open('map',sheet('Схема части',`<div class="chart-overview">
+  <div class="chart-paper"><canvas id="chart" width="1100" height="850" aria-label="Схема двора и дверей" role="img"></canvas></div>
+  <div class="chart-sidebar">
+   <h3>Ориентиры</h3><p id="chartGoal" role="status"></p><p id="chartRoute" class="chart-route"></p>
+   <div class="chart-key"><span>▲ Вы здесь</span><span>◇ Текущая цель</span><span>□ Напарник</span><span>· · · Проходимый путь</span><span>⌃ Открытый вход</span><span>× Нужен допуск</span><span>⊙ Выбранный вход</span></div>
+   <details class="chart-directory"><summary id="chartCount">Входы</summary><p class="chart-directory-help">Выбери открытый вход, чтобы проложить путь.</p><ul id="chartDoors"></ul></details>
+   <button id="resetDoorPin" class="quiet chart-reset" data-a="chartdoor-reset" hidden>Снять метку входа</button>
+  </div></div>`,true))
  refreshChart()
 }
 
@@ -156,6 +310,7 @@ function progress(oldRank:number,serial:number,jobCount:number,previousLog:strin
  }
  if(jobCount>s.jobs.length&&s.log[0]!==previousLog)notice(s.log[0],6500)
  if(s.serial>serial){
+  if(!guest&&cutscenePair())cutsceneSession.queue(s.serial)
   if(cur(s)?.tool&&s.items.includes(cur(s).tool!))p.tool=cur(s).tool!
   if(s.rank===10)p.tool='Золотой ёршик'
   if(mode==='orders'&&!promote)orders()
@@ -164,6 +319,11 @@ function progress(oldRank:number,serial:number,jobCount:number,previousLog:strin
  }
 }
 function send(a:Action){
+ if(!pairReady()){notice('Для продолжения нужен напарник.');return false}
+ if(cutsceneIsActive())return false
+ if(sharedDialogueIsVoting()||requiresSharedVote(s,a)){
+  notice('Это действие требует общего решения.');return false
+ }
  if(guest){room?.send({kind:'act',action:a});return true}
  const before=[s.rank,s.serial,s.jobs.length,s.log[0]] as const
  if(!apply(s,a,p.slot)){notice('Обстановка изменилась. Проверь журнал или состав наряда.');return false}
@@ -171,17 +331,32 @@ function send(a:Action){
  broadcast(true)
  return true
 }
+const activityLastRead=new Map<string,number>()
+function checkpointNotice(text:string|undefined){
+ if(text){notice(text);room?.send({kind:'note',text},1)}
+}
 function interact(){
+ if(!pairReady()){notice('Для продолжения нужен напарник.');return}
  const hit=nearest(s,p)
- if(!hit){notice('Подойди поближе и посмотри на человека или предмет.',1800);return}
+ if(!hit){
+  const enabled=!guest&&pairReady()&&!mode&&!cutsceneIsActive()&&!sharedDialogueIsVoting()
+  if(enabled&&atCheckpointDesk(p)){
+   checkpointNotice(checkpointInspection.toggle({host:p,remotes,enabled}));return
+  }
+  const pair=interiorActivity(p,remotes,s.rank,coop)
+  if(pair){
+   const now=performance.now()
+   if(now-(activityLastRead.get(pair.id)??-Infinity)>3200){
+    activityLastRead.set(pair.id,now)
+    notice(pair.ready?pair.readout:pair.wait,pair.ready?5650:2600)
+   }
+   return
+  }
+  notice('Подойди поближе и посмотри на человека или предмет.',1800);return
+ }
  const task=cur(s)
- sequence=s.serial
  if(hit.id==='talk'){
-  target=hit.npc!
-  quote=s.soldiers[target].quotes
-  let text:string
-  ;[text,reply,reactions]=lines(s,target,p.tool)
-  open('talk',conversation(s,target,text,reply))
+  requestSharedDialogue('talk',hit.npc)
  }else if(hit.id==='manual'&&task){
   p.tool=task.tool||p.tool
   open('manual',sheet(task.title,'<p>'+tip(task)+'</p><canvas id="manual" width="600" height="342"></canvas>'))
@@ -195,15 +370,6 @@ function interact(){
  }else if(hit.id==='lock')notice(hit.name)
  else if(['desk','chair'].includes(hit.id))orders()
  else if(send({type:'rest',site:hit.id}))notice('Готово • '+hit.name)
-}
-function answer(i:number){
- if(mode!=='talk'||!reply[i])return
- const task=cur(s),id=target
- const main=task?.kind==='talk'&&task.target===id
- const text=reactions[i]+(main?' '+task.done:'')
- open('answer',conversation(s,id,text,['Дальше'],{index:i,text:reply[i]}))
- const ok=main?send({type:'advance',seq:sequence,style:i}):send({type:'bond',id,style:i,n:quote})
- if(!ok)close()
 }
 function choose(id:number){
  const t=cur(s)
@@ -236,17 +402,16 @@ function units(cmd:string){
  }else if(['post','follow','salute','free','assemble'].includes(cmd))send({type:'unit',id:focused,command:cmd as Extract<Action,{type:'unit'}>['command'],point:pt(p.x-Math.sin(p.yaw)*1.8,p.z-Math.cos(p.yaw)*1.8)})
  notice('Есть!');close()
 }
-let currentReport=-1
 function radioReport(){
- currentReport=reportId(s)
- if(currentReport<0){notice('Новых рапортов нет.');return}
- const q=incidents[currentReport]
- open('report',sheet('Входящий рапорт','<h3>'+esc(q[0])+'</h3><div class="choices">'+q.slice(1,4).map((text,i)=>btn('ruling-'+i,esc(text)+' • '+['дисциплина','снабжение','уважение'][i])).join('')+'</div><p class="fine">Решение одного игрока действует для всей комнаты.</p>'))
+ if(!pairReady()){notice('Рапорт можно рассмотреть только вдвоём.');return}
+ const id=reportId(s)
+ if(id<0){notice('Новых рапортов нет.');return}
+ requestSharedDialogue('report',id)
 }
 function program(){open('watch',watch(s))}
 function refreshJournal(){
  const scroll=screen.querySelector('article')?.scrollTop||0
- screen.innerHTML=journal(s)
+ screen.innerHTML=journal(s,!!room,declinedSharedErrand)
  const article=screen.querySelector('article')
  if(article)article.scrollTop=scroll
 }
@@ -263,17 +428,21 @@ function launch(id:number){
  })
 }
 function action(value:string){
+ if(cutsceneIsActive())return
+ if(value.startsWith('shared:')){sharedDialogueAction(value);return}
  sound.start();sound.noise('click')
  const [a,k]=value.split('-'),n=Number(k)
  switch(a){
- case 'ruling':
-  if(send({type:'report',id:currentReport,choice:n,rank:s.rank})){
-   open('decision',sheet('Резолюция','<p>'+esc(incidents[currentReport][4+n])+'</p>'+btn('close','Подшить в дело','check')))
-   save()
-  }else close()
-  break
  case 'watch':program();break
- case 'journal':open('journal',journal(s));break
+ case 'journal':open('journal',journal(s,!!room,declinedSharedErrand));break
+ case 'routine':{
+  if(mode!=='journal')break
+  const e=currentRankErrand(s)
+  if(room){if(k==='discuss'&&e?.ready)requestSharedDialogue('errand',e.key);break}
+  const choice=ERRAND_CHOICES.find(item=>item.id===k)
+  if(!e?.ready||!choice||s.rank<choice.rank||s.rub<choice.cost)break
+  if(send({type:'routine',window:e.key,choice:choice.id})&&!guest){refreshJournal();save()}
+  break}
  case 'exercise':launch(n);break
  case 'answer':exercise?.input(n);break
  case 'certify':
@@ -283,19 +452,14 @@ function action(value:string){
    else{save();close();notice('Смена сдана. Выполни последнее задание.')}
   }
   break
- case 'coop':lobby();break
- case 'rejoin':lobby();byId('code').focus();break
+ case 'coop':lobby();if(lanStatus!=='ready'&&!lanRequest)void checkLan();break
+ case 'checklan':void checkLan();break
+ case 'rejoin':lobby();document.getElementById('code')?.focus();break
  case 'room':roomInfo();break
  case 'connect':connect(k);break
  case 'abort':abortConnection();break
- case 'share':void copyInvite(k==='link'?'link':'code');break
+ case 'share':void copyInvite(k==='link'?'link':k==='address'?'address':'code');break
  case 'chat':writeChat();break
- case 'new':
-  if(readSave())open('reset',sheet('Начать заново?',`<p>Предыдущее сохранение в этом браузере заменится, включая звание и наряды.</p><div class="actions">${btn('confirm','Начать заново','next','cta')}${btn('close','Отмена')}</div>`))
-  else start()
-  break
- case 'confirm':start();break
- case 'continue':start(true);break
  case 'home':home();break
  case 'close':close();break
  case 'drag':setCaptureCursor(false);close();break
@@ -307,9 +471,24 @@ function action(value:string){
   if(!document.fullscreenElement)void document.documentElement.requestFullscreen().catch(()=>notice('Полноэкранный режим недоступен.'))
   else void document.exitFullscreen()
   break
+ case 'voicePreview':
+  if(getVoicePrefs().enabled&&getVoicePrefs().volume>0){
+   notice('Проверка голоса. Громкость настроена только на этом устройстве.',6000)
+   playVoice({speakerId:'narrator',lineId:'voice-preview'})
+  }
+  else notice('Включите голоса и установите громкость выше нуля.')
+  break
+ case 'voiceReplay':replayVisibleVoice();break
+ case 'voiceStop':silenceVoice();break
  case 'options':settings();break
- case 'say':answer(n);break
- case 'map':chart();break
+ case 'map':chart(mode==='journal');break
+ case 'chartdoor':
+  if(mode==='map'){
+   if(k==='reset')doorPin.clear();else doorPin.select(k,s.rank)
+   refreshChart()
+   if(k==='reset')byId('chartCount').focus({preventScroll:true})
+  }
+  break
  case 'rank':open('dossier',dossier(s,n));break
  case 'item':p.tool=s.items[n];close();break
  case 'orders':orders();break
@@ -337,6 +516,8 @@ screen.addEventListener('click',e=>{
 screen.addEventListener('input',e=>{
  const input=e.target as HTMLInputElement
  if(input.id==='pointerCapture')setCaptureCursor(input.checked)
+ if(input.id==='voiceEnabled'){configureVoice({enabled:input.checked});if(input.checked)voiceUnlock()}
+ if(input.id==='voiceVolume')configureVoice({volume:Number(input.value)/100})
  if(input.id==='sens'){sensitivity=+input.value;localStorage.setItem('404-mouse',input.value)}
  if(input.id==='quality'){view.quality=+input.value/100;view.resize();localStorage.setItem('404-scale',String(view.quality))}
  if(input.id==='stance'){send({type:'stance',value:input.value as State['stance']});orders(false)}
@@ -348,9 +529,11 @@ screen.addEventListener('input',e=>{
 
 
 window.addEventListener('keydown',e=>{
+ if(cutsceneIsActive()){cutsceneOverlay.handleKey(e);return}
  const code=e.code
  if(code==='Enter'&&mode==='chat'){e.preventDefault();writeChat();return}
  if(code==='Enter'&&mode==='lobby'&&e.target instanceof HTMLInputElement&&e.target.id==='code'){e.preventDefault();connect('join');return}
+ if(mode==='shared-dialogue'){sharedDialogueKey(e);return}
  if(code==='Escape'&&!e.repeat){
   if(mode==='pause'||mode==='options')e.preventDefault()
   if(mode&&mode!=='menu')close()
@@ -358,18 +541,15 @@ window.addEventListener('keydown',e=>{
   return
  }
  if(mode==='pause'||mode==='options'){if(code==='Tab')wrapPauseTab(screen,e);return}
+ if(mode==='room'||mode==='lobby'||mode==='connecting'||mode==='room-ended'||mode==='reset')return
  if(!playing||e.target instanceof HTMLInputElement||e.target instanceof HTMLSelectElement)return
- const inDialogue=mode==='talk'||mode==='answer'
- if((mode==='journal'||mode==='map')&&(code==='Tab'||(code==='Space'&&e.target instanceof HTMLButtonElement)))return
- if(((code==='Tab'||code==='Space')&&!inDialogue)||code.startsWith('Arrow'))e.preventDefault()
+ if((mode==='journal'||mode==='map')&&(code==='Tab'||(code==='Space'&&e.target instanceof HTMLElement&&e.target.matches('button, summary'))))return
+ if(code==='Tab'||code==='Space'||code.startsWith('Arrow'))e.preventDefault()
  if(e.repeat)return
  if(mode){
-  if(mode==='journal'&&code==='KeyM')chart()
-  else if(mode==='map'&&code==='KeyJ')open('journal',journal(s))
-  else if(inDialogue){
-   const shortcut=dialogueShortcut(mode,e)
-   if(shortcut){e.preventDefault();action(shortcut)}
-  }else if(mode==='promotion'&&['Digit1','Enter','Space','KeyE'].includes(code))close()
+  if(mode==='journal'&&code==='KeyM')chart(true)
+  else if(mode==='map'&&code==='KeyJ')open('journal',journal(s,!!room,declinedSharedErrand))
+  else if(mode==='promotion'&&['Digit1','Enter','Space','KeyE'].includes(code))close()
   else if(mode==='manual'&&code==='Space')game?.press(true)
   else if(({watch:'KeyV',orders:'KeyQ',map:'KeyM',journal:'KeyJ',dossier:'KeyR',items:'Tab'} as Record<string,string>)[mode]===code)close()
   return
@@ -386,7 +566,7 @@ window.addEventListener('keydown',e=>{
   orders(true,id!==undefined&&under(s).includes(id)&&!['order','replace','sign'].includes(cur(s)?.kind)?id:-1)
   break}
  case 'KeyM':chart();break
- case 'KeyJ':open('journal',journal(s));break
+ case 'KeyJ':open('journal',journal(s,!!room,declinedSharedErrand));break
  case 'KeyR':open('dossier',dossier(s,s.rank));break
  case 'Tab':inventory();break
  case 'KeyC':
@@ -400,13 +580,13 @@ window.addEventListener('keydown',e=>{
 })
 window.addEventListener('keyup',e=>{keys.delete(e.code);if(e.code==='Space')game?.press(false)})
 canvas.addEventListener('pointerdown',e=>{
- if(e.button!==0||mode||!playing)return
+ if(e.button!==0||mode||!playing||cutsceneIsActive())return
  dragging=true;canvas.focus({preventScroll:true});sound.start();lock()
 })
 window.addEventListener('pointerup',e=>{if(e.button===0)dragging=false})
 window.addEventListener('pointercancel',()=>{dragging=false})
 document.addEventListener('mousemove',e=>{
- if(mode||!playing||(document.pointerLockElement!==canvas&&!(dragging&&(e.buttons&1))))return
+ if(mode||!playing||cutsceneIsActive()||(document.pointerLockElement!==canvas&&!(dragging&&(e.buttons&1))))return
  p.yaw-=e.movementX*sensitivity*.000022
  p.pitch=clamp(p.pitch-e.movementY*sensitivity*.000022,-1.34,1.26)
 })
@@ -414,10 +594,10 @@ document.addEventListener('pointerlockerror',lockDenied)
 document.addEventListener('pointerlockchange',()=>{
  if(document.pointerLockElement===canvas){releasingLock=false;lockWarning=false;return}
  if(releasingLock){releasingLock=false;return}
- if(captureCursor&&playing&&!mode&&document.hasFocus())pause()
+ if(captureCursor&&playing&&!mode&&!cutsceneIsActive()&&document.hasFocus())pause()
 })
 window.addEventListener('blur',()=>{keys.clear();dragging=false;save();if(!mode&&playing&&!coop)pause()})
-window.addEventListener('pagehide',()=>{save();room?.close()})
+window.addEventListener('pagehide',()=>{stopVoice();save();room?.close()})
 window.addEventListener('pageshow',e=>{if(e.persisted&&coop)home()})
 const held=(name:string)=>Number(keys.has(name))
 let height=0,velocity=0,nextStep=0
@@ -431,11 +611,7 @@ function move(dt:number,t:number){
  const speed=(p.sprint?7.4:crouch?1.8:4.3)*dt/len
  const sn=Math.sin(p.yaw),cs=Math.cos(p.yaw)
  const dx=(r*cs-f*sn)*speed,dz=(-r*sn-f*cs)*speed
- const steps=Math.ceil(Math.max(Math.abs(dx),Math.abs(dz))/.15)
- for(let i=0;i<steps;i++){
-  if(!blocked(pt(p.x+dx/steps,p.z),s.rank))p.x+=dx/steps
-  if(!blocked(pt(p.x,p.z+dz/steps),s.rank))p.z+=dz/steps
- }
+ walkAvatar(p,dx,dz,s.rank)
  velocity-=dt*11.4;height=Math.max(0,height+velocity*dt)
  if(height===0)velocity=0
  p.eye=(crouch?1.119:p.slot%2?1.592:1.689)+height
@@ -444,16 +620,18 @@ function move(dt:number,t:number){
 let last=0,lastPaint=0,lastSave=0
 function frame(ms:number){
  const t=ms/1000,dt=Math.min(.13,t-last);last=t
+ if(!guest&&coop)cutsceneSession.tick(ms,s.serial,cutscenePair(),!mode&&!sharedDialogueIsVoting()&&screen.dataset.sceneOwner!=='dialogue')
+ const scenePlaying=cutsceneIsActive()
+ if(!guest&&room&&sharedHost.expire(ms))publishSharedDialogue()
  if(playing){
-  if(!mode)move(dt,t);else p.sprint=p.walk=false
+  if(!mode&&!scenePlaying&&pairReady())move(dt,t);else p.sprint=p.walk=false
   if(p.walk)activity()
   const check=s.service.patrol[0]
-  if(!mode&&check&&t-lastVisit>1&&dist(p,places[check])<2.2){
+  if(!mode&&!scenePlaying&&pairReady()&&check&&t-lastVisit>1&&dist(p,places[check])<2.2){
    lastVisit=t;send({type:'visit',rank:s.rank,key:check});notice('Пункт пройден • '+places[check].name,1600)
   }
-  if(mode==='report'&&reportId(s)!==currentReport){close();notice('Рапорт закрыт.')}
   if(guest&&t-lastPing>3&&ms-touched<4000){room?.send({kind:'active'});lastPing=t}
-  if(!guest&&(coop||!['pause','options','promotion','reset'].includes(mode))){
+  if(!guest&&pairReady()&&!scenePlaying&&!sharedDialogueIsVoting()){
    const prevReport=reportId(s)
    const event=s.event
    const before=[s.rank,s.serial,s.jobs.length,s.log[0]] as const
@@ -469,102 +647,130 @@ function frame(ms:number){
   }
   if(t>lastSave+5){lastSave=t;save()}
  }
- view.draw(t,dt,s,p,remotes,!playing,target)
+ const interiorEnabled=!guest&&pairReady()&&!scenePlaying&&!mode&&!sharedDialogueIsVoting()
+ checkpointNotice(checkpointInspection.tick({host:p,remotes,enabled:interiorEnabled}))
+ const stamp=sharedInteriorStamps.tick({host:p,remotes,rank:s.rank,now:ms,enabled:interiorEnabled})
+ if(stamp){announceRoomNote(stamp);room?.send({kind:'note',text:stamp},1)}
+ view.draw(t,dt,s,p,remotes,!playing&&!scenePlaying,target,cutsceneOverlay.camera(ms))
  if(t>lastPaint+.065){
   lastPaint=t
-  if(playing&&!mode)updateHud(s,p,remotes,view,coop)
+  if(playing&&!mode&&!scenePlaying)updateHud(s,p,remotes,view,coop,doorPin.guide(p,s.rank),declinedSharedErrand)
   else if(mode==='map')refreshChart()
   else if(mode==='orders'||mode==='journal')for(const el of screen.querySelectorAll<HTMLElement>('[data-job]'))el.textContent=phase(s,+el.dataset.job!)
   if(mode==='watch'||mode==='journal'){
    const goal=syncGoalCard(screen,s)
+   if(mode==='journal')syncRankLife(screen,s,!!room,declinedSharedErrand)
    const submit=byId('submitDuty') as HTMLButtonElement|null
    if(submit)submit.hidden=submit.disabled=!goal.canSubmit
   }
  }
  if(mode==='watch'||mode==='exercise'){
   const clock=byId(mode==='watch'?'until':'drillTime')
-  if(clock&&s.rank<10)clock.textContent=mode==='watch'&&s.service.certified?'Смена сдана':
-   remaining(s)?'Осталось • '+timeText(remaining(s))+(ms-touched>30000&&!guest?' • пауза':''):'Время отслужено'
+  if(clock&&s.rank<10)clock.textContent=dutyClockLabel(s,!guest&&ms-touched>30000)
  }
  game?.draw(t)
  byId('loading')?.remove()
  requestAnimationFrame(frame)
 }
+function readLanInvite(){
+ const invite=location.hash.match(/^#lan=(.+)$/)
+ if(!invite||!ROOM_CODE.test(invite[1])||!['menu','lobby','room-ended'].includes(mode))return false
+ pending=invite[1]
+ history.replaceState(null,'',location.pathname+location.search)
+ lobby()
+ document.getElementById('code')?.focus()
+ return true
+}
+window.addEventListener('hashchange',()=>{
+ if(readLanInvite()&&lanStatus!=='ready'&&!lanRequest)void checkLan()
+})
 function boot(){
  canvas.tabIndex=-1;canvas.setAttribute('aria-label','Игровая сцена')
  home();requestAnimationFrame(frame)
- const invite=location.hash.match(/^#(lan|online)=([A-Z2-9]{7})$/)
- if(invite){
-  pending=invite[2];netType=invite[1] as NetMode
-  history.replaceState(null,'',location.pathname+location.search)
-  lobby()
- }
- if(!location.hostname.endsWith('github.io'))void fetch('./lan.json').then(r=>r.ok?r.json():null).then(m=>{
-  if(m?.version===1){hasLAN=true;if(!invite)netType='lan'}
- }).catch(()=>{})
+ readLanInvite()
+ void checkLan()
 }
 
+async function checkLan(){
+ lanRequest?.abort()
+ const current=lanRequest=new AbortController()
+ if(mode==='lobby')pending=(document.querySelector<HTMLInputElement>('#code')?.value||pending).trim().toUpperCase()
+ lanStatus='checking'
+ if(mode==='lobby')lobby()
+ const ready=await serverIsLan(current.signal)
+ if(current!==lanRequest)return
+ lanRequest=undefined
+ lanStatus=ready?'ready':'missing'
+ if(mode==='lobby'){
+  pending=(document.querySelector<HTMLInputElement>('#code')?.value||pending).trim().toUpperCase()
+  lobby()
+ }
+}
 
 function lobby(){
- const v=readSave(multi),single=readSave()
- open('lobby',sheet('Совместная служба',`
- <p>До четырёх игроков. Одна карьера, общий опыт и приказы. Прогресс комнаты хранится у ведущего отдельно от одиночного.</p>
+ const v=readSave(),legacy=readSave(TEAM_SAVE_V1),single=readSave(SOLO_SAVE_V1)
+ const available=lanStatus==='ready'
+ const stored=hasCareerBytes(localStorage)
+ open('lobby',sheet('Совместная служба • LAN',`
+ <p>Два игрока: ведущий и напарник. Здесь одна общая карьера. Игра идёт через сервер ведущего в вашей сети Radmin VPN.</p>
  <p class="fine">${lobbyCopy.greeting}</p>
- <label class="fine" for="transport">Тип подключения</label><select id="transport">
- <option value="online" ${netType==='online'?'selected':''}>Интернет • WebRTC</option>
- ${hasLAN||netType==='lan'?'<option value="lan" '+(netType==='lan'?'selected':'')+'>Локальная сеть • LAN</option>':''}
- </select>
- <div class="fine">Интернет использует PeerJS для установки соединения. Играй с теми, кому доверяешь. LAN работает через один сервер игры.</div>
- <h3>Ведущему</h3>
+ <p role="status">${available?'Сервер LAN готов.':lanStatus==='checking'?'Проверяем сервер LAN…':'Сервер LAN не найден или версия сборки не совпадает. Запустите Start-404.cmd на ПК ведущего и откройте показанный адрес.'}</p>
+ ${!available?btn('checklan','Проверить ещё раз','next'):''}
+ ${available?`<h3>Ведущему</h3>
  <div class="actions">
  ${v?btn('connect-resume','Продолжить общую игру','next','cta'):''}
- ${btn('connect-host',v?'Начать общую игру заново':'Создать комнату','team',v?'quiet':'cta')}
- ${single&&!v?btn('connect-solo','Взять копию одиночной игры','','quiet'):''}</div>
- ${v?'<p class="fine">Звание: '+esc(ranks[v.s.rank-1].title)+'. Общая игра хранится в этом браузере по этому адресу. Одиночная не изменится.</p>':''}
+ ${btn('connect-host',stored?'Начать общую игру заново':'Создать комнату','team',stored?'quiet':'cta')}
+ ${legacy&&!stored?btn('connect-legacy','Взять копию прежней общей игры','','quiet'):''}
+ ${single&&!stored?btn('connect-solo','Взять копию одиночной игры','','quiet'):''}</div>
+ ${v?'<p class="fine">Звание: '+esc(ranks[v.s.rank-1].title)+'. Общая игра хранится у ведущего в этом браузере по этому адресу.</p>':''}
  <h3>Напарнику</h3><label for="code">Код из приглашения</label>
  <div class="join"><input type="text" id="code" maxlength="7" placeholder="7 символов" value="${esc(pending)}" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="code-status">${btn('connect-join','Войти','arrow')}</div>
  <p id="code-status" class="fine" role="status">Введите код, который прислал ведущий.</p>
- <p class="fine">${lobbyCopy.codeHint}</p>`))
+ <p class="fine">${lobbyCopy.codeHint}</p>`:''}`))
 }
 function roomInfo(){
  if(!room)return
  const link=room.link
  const avatars=[p,...remotes.map(r=>r.avatar)].sort((a,b)=>a.slot-b.slot)
  const feedback=mode==='room'?document.getElementById('invite-feedback')?.textContent:''
+ const ready=pairReady()
  open('room',sheet('Комната • '+room.code,`
- <p>${room.type==='lan'?'Локальная сеть':'Интернет'} • Ведущий хранит общее сохранение.</p>
- <p><b>В комнате: ${avatars.length} из 4</b></p>
+ <p>Локальная сеть • Общее сохранение хранится у ведущего.</p>
+ <p id="room-status" class="lan-room-status" data-ready="${ready}" role="status" tabindex="-1"><b>${ready?'Оба на связи':'Нужен ещё 1 игрок'}</b><span>${avatars.length} из ${ROOM_SEATS} · ${ready?'Комната готова':'Прогресс на паузе'}</span></p>
  <div class="roster">${avatars.map(a=>'<p>★ '+guestName(a.slot)+(a===p?' • ты':'')+(a.slot===0?' • ведущий':'')+'</p>').join('')}</div>
  <p class="fine">${rosterAside(avatars.length)}</p>
+ <p class="fine">Напарнику не нужен архив. Пусть откроет приглашение в браузере или введёт код по полному адресу.</p>
+ <label class="fine" for="invite-address">Полный адрес сервера</label><input id="invite-address" readonly type="text" value="${esc(room.address)}">
  <label class="fine" for="invite-code">Код комнаты</label><input id="invite-code" readonly type="text" value="${esc(room.code)}">
  <label class="fine" for="invite">Ссылка приглашения</label><input id="invite" readonly type="text" value="${esc(link)}">
- ${location.hostname==='127.0.0.1'||location.hostname==='localhost'?'<p class="fine">Адрес этой вкладки доступен только на этом ПК. Для второго ПК откройте одинаковый сетевой адрес игры и введите код.</p>':''}
- <div class="actions">${btn('share-code','Скопировать код','paper')}${btn('share-link','Скопировать ссылку','paper')}${btn('close','В часть','play','cta')}</div>
- <p id="invite-feedback" class="fine" role="status">${esc(feedback||'Отправляйте код и ссылку только друзьям.')}</p>`))
+ ${location.hostname==='127.0.0.1'||location.hostname==='localhost'?'<p class="fine">Этот адрес работает только на этом ПК. Для связи с другим ПК запустите сервер на собственном IPv4 из Radmin VPN.</p>':''}
+ <div class="actions">${btn('share-link','Скопировать приглашение','paper',ready?'':'cta')}${btn('share-address','Скопировать адрес','paper')}${btn('share-code','Скопировать код','paper')}${ready?btn('close','В часть','play','cta'):''}${btn('home',guest?'Выйти из комнаты':'Закрыть комнату','back','quiet')}</div>
+ <p id="invite-feedback" class="fine" role="status">${esc(feedback||'Отправляйте код и ссылку только напарнику.')}</p>`))
+ byId('room-status').focus({preventScroll:true})
 }
 async function copyInvite(kind:InviteKind){
  const active=room
  if(mode!=='room'||!active)return
  const attempt=++inviteCopyAttempt
- const copied=await tryCopyInvite(navigator.clipboard,kind==='code'?active.code:active.link)
+ const copied=await tryCopyInvite(navigator.clipboard,kind==='code'?active.code:kind==='address'?active.address:active.link)
  if(room!==active||mode!=='room'||attempt!==inviteCopyAttempt)return
  const status=byId('invite-feedback')
  if(copied){status.textContent=lobbyCopy.copied[kind];return}
- const field=byId(kind==='code'?'invite-code':'invite') as HTMLInputElement
+ const field=byId(kind==='code'?'invite-code':kind==='address'?'invite-address':'invite') as HTMLInputElement
  field.focus();field.select()
  status.textContent='Автокопирование недоступно. Текст выделен: скопируйте его вручную (Ctrl+C или ⌘C).'
 }
 function roomEnded(message:string,kind:RoomEndKind,joining:boolean){
  const recovering=joining&&(kind!=='error'||playing)
  const disconnected=playing||recovering
- const retry=joining&&!recovering&&/^[A-Z2-9]{7}$/.test(pending)
+ const retry=joining&&kind!=='host-left'&&ROOM_CODE.test(pending)
  leaveSession()
- if(recovering)pending=''
+ if(kind==='host-left')pending=''
  const next=recovering
-  ?'Общий прогресс хранится у ведущего. Попросите его продолжить общую игру в том же браузере по тому же адресу и прислать новое приглашение.'
-  :joining?'Проверьте код и тип подключения перед повторным входом.'
-  :disconnected&&readSave(multi)?'Чтобы вернуться к общему сохранению, в лобби выберите «Продолжить общую игру».'
-  :'Вернитесь в лобби и проверьте тип подключения.'
+  ?'Общий прогресс хранится у ведущего. Если комнаты больше нет, ведущему нужно продолжить игру в том же браузере по тому же адресу и прислать новый код.'
+  :joining?'Проверьте адрес из Radmin VPN и код ведущего перед повторным входом.'
+  :disconnected&&readSave()?'Проверьте сервер и выберите в лобби «Продолжить общую игру».'
+  :'Проверьте, что окно сервера открыто и вы используете адрес ведущего.'
  open('room-ended',sheet(disconnected?'Связь с комнатой потеряна':'Не удалось подключиться',`
  <p id="room-end" role="alert" tabindex="-1">${esc(message)}</p>
  <p>${next}</p>
@@ -572,32 +778,38 @@ function roomEnded(message:string,kind:RoomEndKind,joining:boolean){
  byId('room-end').focus()
 }
 function connect(which:string){
+ if(lanStatus!=='ready'){void checkLan();return}
  if(mode==='lobby'){
-  netType=(byId('transport') as HTMLSelectElement).value as NetMode
   pending=(byId('code') as HTMLInputElement).value.trim().toUpperCase()
  }else if(!(mode==='reset'&&which==='fresh')&&!(mode==='room-ended'&&which==='join'))return
+ if(!['join','host','fresh','resume','legacy','solo'].includes(which))return
  const joining=which==='join'
- if(joining&&!/^[A-Z2-9]{7}$/.test(pending)){
+ if(joining&&!ROOM_CODE.test(pending)){
   const field=byId('code') as HTMLInputElement|null
   if(field){field.setAttribute('aria-invalid','true');byId('code-status').textContent='Нужны семь символов из приглашения.';field.focus()}
   return
  }
- if(which==='host'&&readSave(multi)){
-  open('reset',sheet('Заменить сохранение комнаты?',`<p>Предыдущая совместная карьера заменится после создания комнаты. Одиночная останется.</p><div class="actions">${btn('connect-fresh','Создать','team','cta')}${btn('coop','Назад')}</div>`));return
+ if(which==='host'&&hasCareerBytes(localStorage)){
+  open('reset',sheet('Заменить текущее LAN-сохранение?',`<p>Новое прохождение заменит текущий LAN-слот только после входа напарника. Сохранения прежней версии останутся.</p><div class="actions">${btn('connect-fresh','Создать','team','cta')}${btn('coop','Назад')}</div>`));return
  }
- const load=which==='resume'?readSave(multi):which==='solo'?readSave():undefined
- if((which==='resume'||which==='solo')&&!load){lobby();notice('Сохранение больше недоступно. Новая комната не создана.');return}
+ const importing=which==='legacy'||which==='solo'
+ if(importing&&hasCareerBytes(localStorage)){lobby();notice('Сначала продолжите или явно замените текущую общую игру.');return}
+ const load=which==='resume'?readSave():which==='legacy'?readSave(TEAM_SAVE_V1):which==='solo'?readSave(SOLO_SAVE_V1):undefined
+ if((which==='resume'||importing)&&!load){lobby();notice('Сохранение недоступно. Новая комната не создана.');return}
  room?.close()
+ startedAsPair=false
  open('connecting',sheet('Связь с частью…',`
  <p id="connection-status" role="status" aria-live="polite">${joining?'Подключаемся к комнате '+esc(pending)+'…':'Создаём комнату…'}</p>
- <p class="fine">${netType==='lan'?'Локальная сеть':'Интернет'}</p>
+ <p class="fine">Локальная сеть • Radmin VPN</p>
  <p class="fine">${lobbyCopy.connecting}</p>${btn('abort','Отмена','back')}`))
- room=new Room(netType,joining?pending:'',{
+ room=new Room('lan',joining?pending:'',{
   ready(slot){
    guest=slot!==0;coop=true;p=fresh(slot);height=velocity=0
    if(guest){
     const active=room
     byId('connection-status').textContent='Связь установлена. Ждём данные общей игры от ведущего…'
+    const hello=dialogueLink().hello()
+    if(hello)room?.send(hello)
     room?.send({kind:'move',avatar:p})
     guestSyncTimer=window.setTimeout(()=>{
      if(room===active&&!playing)roomEnded('Ведущий не передал данные общей игры вовремя.','error',true)
@@ -605,23 +817,203 @@ function connect(which:string){
     return
    }
    s=load?.s||initial();if(load)p={...load.p,slot:0}
-   playing=true;initHud();roomInfo();save()
+   playing=true;initHud();roomInfo()
   },
   join(id){
    remotes=remotes.filter(r=>r.avatar.slot!==id)
    remotes.push({name:guestName(id),avatar:fresh(id)})
-   notice(guestName(id)+' в части.');broadcast(true)
-   if(mode==='room')roomInfo()
+   const firstArrival=!startedAsPair
+   startedAsPair=true
+   if(mode==='room')close(false)
+   notice(guestName(id)+' в части.');save();broadcast(true)
+   if(id===1)onSharedDialogueGuestJoin()
+   if(firstArrival)playPairArrival()
   },
   left(id){
+   if(id===1){sharedInteriorStamps.interrupt();checkpointInspection.interrupt()}
+   if(id===1)cutsceneSession.disconnect(true,s.serial,performance.now())
    remotes=remotes.filter(r=>r.avatar.slot!==id)
-   notice(guestName(id)+' покидает часть.');broadcast(true)
-   if(playing)updateHud(s,p,remotes,view,coop)
-   if(mode==='room')roomInfo()
+   const canceled=id===1&&onSharedDialogueGuestLeft()
+   save()
+   notice(canceled?'Голосование отменено: напарник отключился. Прогресс не изменился.':'Напарник отключился. Прогресс ждёт повторного входа.')
+   if(playing)roomInfo()
   },
   data:receive,
   end(message,kind){roomEnded(message,kind,joining)}
  })
+}
+function sharedDialogueIsVoting(){
+ return sharedDialogue.scene?.phase==='voting'
+}
+function resetSharedDialogue(){
+ clearTimeout(sharedTimer);sharedTimer=0;sharedHost=new SharedDialogueHost()
+ sharedDialogue=emptyDialogueVersion();sharedLink=undefined;sharedAttempt=0;pendingSharedVote='';lastSharedVoiceEvent='';declinedSharedErrand=undefined
+ releaseSharedDialogueUI()
+}
+function releaseSharedDialogueUI(){
+ if(screen.dataset.sceneOwner!=='dialogue')return
+ delete screen.dataset.sceneOwner
+ window.dispatchEvent(new Event('404-dialogue-voice-stop'))
+}
+function dialogueLink(){return sharedLink??=new SharedDialogueLink(guest?1:0)}
+function onSharedDialogueGuestJoin(){
+ dialogueLink().guestJoined();sharedHost.resetGuest()
+}
+function onSharedDialogueGuestLeft(){
+ dialogueLink().guestLeft()
+ return cancelSharedDialogue('guest-left')
+}
+function renderSharedDialogue(){
+ const scene=sharedDialogue.scene
+ if(!playing||!scene)return
+ const selected=screen.contains(document.activeElement)?(document.activeElement as HTMLElement)?.dataset.a:undefined
+ screen.dataset.sceneOwner='dialogue'
+ const prefs=getVoicePrefs()
+ const voiced=prefs.enabled&&prefs.volume>0&&hasVoiceClip(cueFromVoiceDetail(sharedDialogueCue(scene)))
+ open('shared-dialogue',sharedDialogueMarkup(scene,guest?1:0,pendingSharedVote===scene.id,voiced))
+ const button=selected?Array.from(screen.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')).find(el=>el.dataset.a===selected):undefined
+ ;(button||byId('shared-dialogue-title')).focus({preventScroll:true})
+ const voice=sharedDialogueVoiceChange(scene,lastSharedVoiceEvent)
+ if(voice){
+  lastSharedVoiceEvent=voice.eventId
+  if(voice.cue)window.dispatchEvent(new CustomEvent('404-dialogue-voice',{detail:voice.cue}))
+  else window.dispatchEvent(new Event('404-dialogue-voice-stop'))
+ }
+}
+function setSharedDialogue(next:DialogueVersion){
+ const previous=sharedDialogue.scene
+ sharedDialogue=next
+ declinedSharedErrand=next.declinedErrand
+ const scene=next.scene
+ if(!scene){
+  pendingSharedVote=''
+  if(mode==='shared-dialogue')close()
+  return
+ }
+ if(scene.id!==previous?.id||scene.phase!=='voting'||scene.ballot.votes[guest?1:0]!==null)pendingSharedVote=''
+ if(scene.phase==='resolved'&&(previous?.id!==scene.id||previous.phase!=='resolved'))sound.noise('stamp')
+ renderSharedDialogue()
+}
+function publishSharedDialogue(to?:Seat){
+ const snapshot={...sharedHost.current,declinedErrand:declinedSharedErrand}
+ if(to===undefined)setSharedDialogue(snapshot)
+ else if(snapshot.scene?.phase!=='voting')snapshot.scene=null
+ const wire=dialogueLink().sendState(snapshot)
+ if(wire)room?.send(wire,to??1)
+}
+function cancelSharedDialogue(reason:DialogueCancellation,id?:string){
+ if(!sharedHost.cancel(reason,id))return false
+ clearTimeout(sharedTimer);sharedTimer=0;publishSharedDialogue()
+ return true
+}
+function tellDialogue(seat:Seat,message:string){
+ if(seat===0)notice(message)
+ else room?.send({kind:'note',text:message},seat)
+}
+function requestSharedDialogue(source:SharedDialogueSource,id?:number){
+ if(!pairReady()){notice('Для общего решения нужен напарник.');return}
+ const context={kind:'dialogue-open' as const,attempt:++sharedAttempt,serial:s.serial}
+ const input:SharedDialogueInput=source==='talk'?{...context,source,npc:id}
+  :source==='report'?{...context,source,report:id}:{...context,source,window:id}
+ if(guest){
+  const wire=dialogueLink().sendInput(input)
+  if(!wire){notice('Комната ещё синхронизируется. Попробуйте через секунду.');return}
+  // The host checks its latest acknowledged pose before accepting a conversation.
+  if(source==='talk')room?.send({kind:'move',avatar:p})
+  room?.send(wire)
+ }else handleSharedDialogue(0,input)
+}
+function receiveSharedDialogue(id:number,msg:ResidentSceneWire){
+ const accepted=dialogueLink().receive(id,msg)
+ if(accepted?.kind==='state'){
+  const next=acceptDialogueVersion(sharedDialogue,accepted.version)
+  if(next)setSharedDialogue(next)
+ }else if(accepted?.kind==='hello')publishSharedDialogue(1)
+ else if(accepted?.kind==='input')handleSharedDialogue(1,accepted.input)
+}
+function handleSharedDialogue(seat:Seat,input:SharedDialogueInput){
+ if(!room||guest||!pairReady())return
+ if(cutsceneIsActive()){
+  if(input.kind==='dialogue-open')tellDialogue(seat,'Дождитесь окончания общей сцены.')
+  return
+ }
+ const remote=remotes.find(r=>r.avatar.slot===1)
+ if(!remote){tellDialogue(seat,'Для общего решения нужны оба игрока. Дождитесь напарника.');return}
+ if(input.kind==='dialogue-cancel'){
+  cancelSharedDialogue('cancelled',input.id);return
+ }
+ if(input.kind==='dialogue-vote'){
+  if(sharedHost.vote(seat,input.id,input.choice,performance.now())){
+   if(!sharedHost.active){clearTimeout(sharedTimer);sharedTimer=0}
+   publishSharedDialogue()
+  }
+  return
+ }
+ if(!sharedHost.acceptOpen(seat,input.attempt))return
+ if(sharedHost.active){if(seat===1)publishSharedDialogue(1);return}
+ if(mode==='connecting'){tellDialogue(seat,'Сначала оба игрока должны войти в часть.');return}
+ if(screen.dataset.sceneOwner==='cutscene'){tellDialogue(seat,'Дождитесь окончания общей сцены.');return}
+ if(input.source==='errand'&&input.window!==undefined&&input.window===declinedSharedErrand){
+  tellDialogue(seat,'Вы уже решили не вмешиваться. Ресурсы не изменились.');return
+ }
+ const actor=seat===0?p:remote.avatar
+ const hit=input.source==='talk'?nearest(s,actor):undefined
+ const prepared=prepareSharedDialogue(s,input,hit?.id==='talk'?hit.npc:undefined,actor.tool)
+ if('error' in prepared){tellDialogue(seat,prepared.error);return}
+ if(!sharedHost.open(seat,prepared.draft,performance.now(),choice=>{
+  const action=prepared.readAction(s,choice)
+  if(!pairReady())return false
+  if(action==='decline'){
+   declinedSharedErrand=input.window
+   return true
+  }
+  const before=[s.rank,s.serial,s.jobs.length,s.log[0]] as const
+  if(!action||!apply(s,action,seat))return false
+  progress(...before);save();broadcast(true)
+  return true
+ }))return
+ const startedHost=sharedHost
+ clearTimeout(sharedTimer)
+ sharedTimer=window.setTimeout(()=>{
+  if(room&&!guest&&startedHost===sharedHost&&sharedHost.expire(performance.now()))publishSharedDialogue()
+ },DIALOGUE_WINDOW_MS+5)
+ publishSharedDialogue()
+}
+function sharedDialogueAction(value:string){
+ const scene=sharedDialogue.scene
+ const [,id,choice]=value.split(':')
+ if(mode!=='shared-dialogue'||!scene||scene.id!==id)return
+ if(choice==='close'){if(scene.phase!=='voting')close();return}
+ if(choice==='leave'){if(guest&&scene.phase==='voting')home();return}
+ if(scene.phase!=='voting'||!pairReady())return
+ const seat=guest?1:0
+ const input:SharedDialogueInput=choice==='cancel'
+  ?{kind:'dialogue-cancel',id}
+  :{kind:'dialogue-vote',id,choice:Number(choice)}
+ if(input.kind==='dialogue-vote'&&(!/^[0-8]$/.test(choice)||input.choice>=scene.options.length||
+  scene.ballot.votes[seat]!==null||pendingSharedVote===id))return
+ sound.start();sound.noise('click')
+ if(guest){
+  const wire=dialogueLink().sendInput(input)
+  if(!wire)return
+  if(input.kind==='dialogue-vote'){pendingSharedVote=id;renderSharedDialogue()}
+  room?.send(wire)
+ }else handleSharedDialogue(0,input)
+}
+function sharedDialogueKey(e:KeyboardEvent){
+ const scene=sharedDialogue.scene
+ if(!scene)return
+ if(e.code==='Tab'){
+  if(document.activeElement instanceof HTMLButtonElement)wrapPauseTab(screen,e)
+  else{
+   const buttons=screen.querySelectorAll<HTMLButtonElement>('.sheet button:not(:disabled)')
+   const target=buttons[e.shiftKey?buttons.length-1:0]
+   if(target){e.preventDefault();target.focus()}
+  }
+  return
+ }
+ const shortcut=sharedDialogueShortcut(scene,e,e.target instanceof HTMLButtonElement)
+ if(shortcut){e.preventDefault();sharedDialogueAction(shortcut)}
 }
 function chatPanel(){
  open('chat',sheet('Связь с отрядом',`<div id="chatlog">${chat.map(t=>'<p>'+esc(t)+'</p>').join('')}</div>
@@ -648,6 +1040,12 @@ function broadcast(full:boolean){
 
 function receive(id:number,msg:Packet){
  if(!msg||typeof msg!=='object'||!room||!coop)return
+ if((msg.kind==='scene-input'||msg.kind==='scene-state')&&msg.channel==='cutscene'){
+  cutsceneSession.receive(id,msg,guest?1:0,cutscenePair(),performance.now());return
+ }
+ if((msg.kind==='scene-input'||msg.kind==='scene-state')&&msg.channel==='dialogue'){
+  receiveSharedDialogue(id,msg);return
+ }
  if(!guest&&msg.kind==='active'){activity();return}
  if(msg.kind==='chat'&&typeof msg.text==='string'){
   const slot=guest?(msg.slot??0):id
@@ -657,7 +1055,7 @@ function receive(id:number,msg:Packet){
  }
  if(guest){
   if(id!==0)return
-  if(msg.kind==='note'){notice(msg.text);return}
+  if(msg.kind==='note'){if(typeof msg.text==='string')announceRoomNote(msg.text);return}
   if(msg.kind!=='sync'||!Array.isArray(msg.avatars))return
   const prev=remotes.length
   remotes=msg.avatars.filter(a=>validAvatar(a,a.slot)&&a.slot!==p.slot).map(avatar=>({name:guestName(avatar.slot),avatar}))
@@ -666,20 +1064,24 @@ function receive(id:number,msg:Packet){
    const before=[s.rank,s.serial,s.jobs.length,s.log[0]] as const
    const event=s.event
    const oldScore=s.service.score,oldPass=s.service.certified
+   const oldErrand=s.rankErrand?.choice
    s=msg.state
    if(mode==='watch'&&(before[0]!==s.rank||oldScore!==s.service.score||oldPass!==s.service.certified))program()
-   if(mode==='journal'&&oldPass!==s.service.certified&&before[1]===s.serial)refreshJournal()
+   if(mode==='journal'&&(oldPass!==s.service.certified||oldErrand!==s.rankErrand?.choice)&&before[1]===s.serial)refreshJournal()
    if(playing&&!oldPass&&s.service.certified)notice('Смена сдана. Выполни последнее задание.')
    if(!playing){
     clearTimeout(guestSyncTimer);guestSyncTimer=0
     const lead=remotes.find(r=>r.avatar.slot===0)?.avatar
-    if(lead){p.x=lead.x;p.z=lead.z;p.yaw=lead.yaw
-     for(const dx of [1.32,-1.32,2.4,-2.4])if(!blocked(pt(p.x+dx,p.z),s.rank)){p.x+=dx;break}
+    if(lead){
+     const arrival=pairArrival(lead,s.rank,[lead])
+     p.x=arrival.x;p.z=arrival.z;p.yaw=lead.yaw
     }
-    playing=true;initHud();close();notice('Ты в части • '+guestName(p.slot)+'   /   T — чат, P — состав комнаты')
+    playing=true;initHud();mode='';close(false);notice('Ты в части • '+guestName(p.slot)+'   /   T — чат, P — состав комнаты')
+    if(sharedDialogue.scene)renderSharedDialogue()
+    else playPairArrival()
    }else{
     if(event!==s.event&&event!==-1)notice('Громкая связь  /  '+s.news,6200)
-    if(s.serial!==before[1]&&(mode==='manual'||mode==='talk'))close()
+    if(s.serial!==before[1]&&mode==='manual')close()
     progress(...before)
    }
   }else if(playing&&msg.actors?.length===s.soldiers.length){
@@ -691,7 +1093,7 @@ function receive(id:number,msg:Packet){
   if(msg.kind==='move'&&validAvatar(msg.avatar,id))actor.avatar=msg.avatar
   if(msg.kind==='act'){
    const a=msg.action
-   if(!a||typeof a!=='object')return
+   if(!pairReady()||!a||typeof a!=='object'||cutsceneIsActive()||sharedDialogueIsVoting()||requiresSharedVote(s,a))return
    if('id' in a&&!Number.isSafeInteger(a.id))return
    if(a.type==='order'&&(!Array.isArray(a.crew)||a.crew.length>19||!a.crew.every(Number.isSafeInteger)||a.decree!==undefined&&(!Number.isInteger(a.decree)||!decrees[a.decree])))return
    if(a.type==='cancel'&&!Number.isSafeInteger(a.index))return
@@ -699,11 +1101,12 @@ function receive(id:number,msg:Packet){
    const before=[s.rank,s.serial,s.jobs.length,s.log[0]] as const
    if(apply(s,a,id)){
     if(mode==='watch')program()
-    if(mode==='journal'&&a.type==='certify')refreshJournal()
-    if(before[1]!==s.serial&&['talk','manual'].includes(mode))close()
+    if(mode==='journal'&&(a.type==='certify'||a.type==='routine'))refreshJournal()
+    if(a.type==='routine')save()
+    if(before[1]!==s.serial&&mode==='manual')close()
     progress(...before)
     if(a.type==='order'&&mode==='orders')orders()
-   }else room.send({kind:'note',text:'Задание или состав уже изменились. Сверься с журналом.'},id)
+   }else room.send({kind:'note',text:a.type==='routine'?'Поручение уже закрыто или условия изменились.':'Задание или состав уже изменились. Сверься с журналом.'},id)
    broadcast(true)
   }
  }

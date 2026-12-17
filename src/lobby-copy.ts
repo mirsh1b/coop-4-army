@@ -1,4 +1,4 @@
-export type InviteKind='code'|'link'
+export type InviteKind='code'|'link'|'address'
 
 export const lobbyCopy={
  greeting:'Один за всех, а объяснительная у каждого своя.',
@@ -6,13 +6,14 @@ export const lobbyCopy={
  connecting:'Не пинай роутер: он штатский.',
  copied:{
   code:'Код скопирован. Бюрократия не успела.',
-  link:'Ссылка скопирована. Бумажный пропуск отменяется.'
+  link:'Ссылка скопирована. Бумажный пропуск отменяется.',
+  address:'Полный адрес сервера скопирован.'
  }
 }
 
 export function rosterAside(count:number){
  if(count===1)return 'Первый прибыл. По традиции уже крайний.'
- if(count===4)return 'Все на месте. Теперь «ждали четвёртого» — не отмазка.'
+ if(count===2)return 'Оба на месте. Объяснительная теперь в двух экземплярах.'
  return 'Уже есть кому подержать кружку, пока ты расписываешься.'
 }
 

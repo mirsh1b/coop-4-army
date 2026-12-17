@@ -29,3 +29,6 @@ dist/
 .qa/
 .pnpm-store/
 *.log
+
+.voice-build/
+tools/__pycache__/

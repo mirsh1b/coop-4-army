@@ -1,9 +1,16 @@
-import {dist,pt,line,places,buildings,front,clock,clamp,type Point} from './map.ts'
+import {dist,line,places,buildings,front,clock,clamp,type Point} from './map.ts'
 import {passed,reportId,remaining,timeText} from './service.ts'
 import {people,ranks} from './content.ts'
-import {cur,currentJob,shift,xpCap,type State} from './sim.ts'
+import {cur,currentJob,jobFor,shift,xpCap,type State} from './sim.ts'
 import {esc,key,board,ico,mapDraw,objective} from './design.ts'
 import {phase} from './panels.ts'
+import {approachHint,doorWaypoint,roomName} from './interiors.ts'
+import {interiorActivity} from './interior-activity.ts'
+import {canDiscussRankErrand,currentRankErrand} from './rank-errands.ts'
+import {rankRoutine} from './rank-routine.ts'
+import {sharedInteriorStamps} from './interior-stamps.ts'
+import {checkpointInspection} from './checkpoint-inspection.ts'
+import type {DoorPinGuide} from './door-pin.ts'
 import type {View,Avatar,Remote} from './render.ts'
 export const byId=(id:string)=>document.getElementById(id)!
 export const hud=byId('hud')
@@ -31,16 +38,11 @@ export function nearest(s:State,p:Avatar):Interaction|undefined{
 function waypoint(s:State,p:Avatar){
  const q=objective(s)
  if(!q)return
- for(const b of buildings){
-  const center=pt(b[2],b[3]),dx=b[6]%2?b[5]:b[4],dz=b[6]%2?b[4]:b[5]
-  const inside=(a:Point)=>Math.abs(a.x-center.x)<dx/2+.24&&Math.abs(a.z-center.z)<dz/2+.24
-  if(inside(p)!==inside(q)&&!line(p,q,s.rank,.16))return front(b,.24)
- }
- return q
+ return doorWaypoint(p,q,s.rank)
 }
 export function initHud(){
  hud.innerHTML=`<div id="mission" class="tile"></div><div id="time" class="tile"></div>
- <div id="compass"><canvas width="270" height="270" id="mini"></canvas></div>
+ <div id="compass"><canvas width="270" height="270" id="mini"></canvas></div><div id="where" class="location-name"></div>
  <div id="rank" class="tile"></div><div id="tool" class="tile"></div>
  <div id="way"></div><div id="prompt"></div><div id="sight"></div>
  <div id="tags"></div><div id="radio" class="tile"></div>
@@ -50,16 +52,24 @@ function set(id:string,html:string){
  const e=byId(id)
  if(e.dataset.text!==html){e.dataset.text=html;e.innerHTML=html}
 }
-export function updateHud(s:State,p:Avatar,remotes:Remote[],view:View,coop:boolean){
- const t=cur(s),job=currentJob(s),q=waypoint(s,p),tar=nearest(s,p)
+export function updateHud(s:State,p:Avatar,remotes:Remote[],view:View,coop:boolean,pin?:DoorPinGuide,declinedErrand?:number){
+ const t=cur(s),job=currentJob(s),q=pin?pin.step:waypoint(s,p),tar=nearest(s,p)
+ const errand=currentRankErrand(s)
  const patrol=s.service.patrol[0]
  const detail=patrol?'Следуй к отметке • '+places[patrol].name:job?phase(s,s.jobs.indexOf(job)):t&&['sign','order','replace'].includes(t.kind)?'Q   /   Открыть командование':t?.detail||'Q   /   Издать указ'
- set('mission',`<div class="eyebrow">${ico('paper')} ${job?'Идёт выполнение':'Текущее задание'}</div><h3>${patrol?'Обход • пункт '+(6-s.service.patrol.length)+' / 5':t?.title||'Свободная служба'}</h3><div>${detail}</div><div class="serviceLine">${key('V')} Смена ${s.rank<10?timeText(remaining(s))+' • '+passed(s)+'/3':'★'}</div>${reportId(s)>=0?'<div class="serviceLine">'+key('B')+' Входящий рапорт</div>':''}`)
+ set('mission',`<div class="eyebrow">${ico('paper')} ${job?'Идёт выполнение':'Текущее задание'}</div><h3>${patrol?'Обход • пункт '+(6-s.service.patrol.length)+' / 5':t?.title||'Свободная служба'}</h3><div>${detail}</div><div class="serviceLine">${key('V')} Смена ${s.rank<10?timeText(remaining(s))+' • '+passed(s)+'/3':'★'}</div>${reportId(s)>=0?'<div class="serviceLine">'+key('B')+' Входящий рапорт</div>':''}${canDiscussRankErrand(errand,declinedErrand)?'<div class="serviceLine">'+key('J')+' Поручение готово к решению</div>':''}`)
  set('time',`${ico('time')} <b>${clock(s.minutes)}</b> <span>День ${s.day} • ${shift(s.minutes)}</span>`)
  set('rank',`${board(s.rank)}<div><div class="eyebrow">${coop?'Общее звание':'Звание'} ${s.rank} / 10</div>
  <h3>${ranks[s.rank-1].title}</h3><div class="xp"><i style="width:${s.rank===10?100:s.xp/xpCap(s)*100}%"></i></div></div>`)
  set('tool',`${ico('bag')} ${esc(p.tool||'Военный билет')}`)
- set('prompt',tar?(tar.id==='lock'?'★':key('E / F'))+' '+esc(tar.name):'')
+ const door=approachHint(p,s.rank),pair=tar?undefined:interiorActivity(p,remotes,s.rank,coop)
+ const inspection=!tar&&coop&&remotes.length===1?checkpointInspection.prompt(p):undefined
+ set('where',esc(roomName(p))+(pin?'<span class="location-pin">⊙ '+esc(pin.arrived?'Вход рядом':pin.name)+'</span>':''))
+ set('prompt',tar?(tar.id==='lock'?'★':key('E / F'))+' '+esc(tar.name):
+  pair?(pair.shared?(sharedInteriorStamps.done(pair.id)?'✓ '+esc(pair.title)+' · готово':
+   pair.ready?'А+Б · Стойте на метках одну секунду':'А+Б · Напарник на метку '+pair.opposite):
+   pair.ready?key('E / F')+' '+esc(pair.title):'А+Б · Напарник на метку '+pair.opposite):
+  inspection?(inspection.key?key(inspection.key)+' ':'')+esc(inspection.title):door?ico('arrow')+' '+esc(door.text):'')
  const way=byId('way')
  way.hidden=!q||!!tar&&dist(p,q)<2.4
  if(q&&!way.hidden){
@@ -76,13 +86,19 @@ export function updateHud(s:State,p:Avatar,remotes:Remote[],view:View,coop:boole
   const a=view.screen(n,2.26)
   if(a.seen)tags+='<div style="left:'+a.x+'px;top:'+a.y+'px">'+esc(title)+'</div>'
  }
- for(const [i,n] of s.soldiers.entries())if(dist(p,n)<6&&line(p,n,s.rank)&&(!q||dist(q,n)>.2||dist(p,n)<2.4))tag(n,(n.loyal?'★ ':'')+people[i].name)
+ for(const [i,n] of s.soldiers.entries())if(dist(p,n)<6&&line(p,n,s.rank)&&(!q||dist(q,n)>.2||dist(p,n)<2.4)){
+  const onErrand=errand&&!errand.choice&&!errand.busy&&(i===errand.lead||i===errand.runner)
+  const routineLabel=!onErrand&&tar?.npc===i&&n.mode==='work'&&!jobFor(s,i)?rankRoutine(s,n,i).activity:''
+  tag(n,(n.loyal?'★ ':'')+people[i].name+(onErrand?' · Поручение':routineLabel?' · '+routineLabel:''))
+ }
  for(const other of remotes)if(line(p,other.avatar,s.rank))tag(other.avatar,other.name)
  set('tags',tags)
  set('radio',coop?key('T')+' Чат • '+(remotes.length+1)+' / 4':'')
- mapDraw(byId('mini') as HTMLCanvasElement,s,p,remotes)
+ mapDraw(byId('mini') as HTMLCanvasElement,s,p,remotes,false,pin?.point)
 }
 export function notice(text:string,duration=4100){
+ sharedInteriorStamps.observe(text)
+ checkpointInspection.observe(text)
  const e=document.createElement('div')
  e.textContent=text;byId('notices').append(e)
  if(byId('notices').childElementCount>3)byId('notices').firstElementChild?.remove()

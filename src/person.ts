@@ -143,17 +143,18 @@ export function human(parent:T.Object3D,id:number,rank:number,female=false,look=
   body.position.y=.865+Math.abs(p)*.048+Math.sin(t*2.7+id)*.006
   body.rotation.x=mode==='work'?.33+.18*Math.sin(t*6):moving?.09:0
   head.rotation.y=moving?0:Math.sin(t*1.35+id)*.103
-  head.rotation.x=(mode==='work'?.32:0)+Math.cos(t*2+id)*.044
+  const speaking=mode==='speaking',gesture=speaking?Math.max(0,Math.sin(t*2.35+id))*.36:0
+  head.rotation.x=(mode==='work'?.32:0)+Math.cos(t*2+id)*(speaking?.075:.044)
   legs.forEach((v,i)=>{const s=i?1:-1;v.rotation.x=s*p*.6;v.rotation.z=s*.029})
   arms.forEach((v,i)=>{
    const s=i?1:-1
    const salute=mode==='salute'&&!i
    v.rotation.order='ZXY'
-   v.rotation.x=mode==='work'?-.81+Math.sin(t*7+s)*.48:salute?-.46:-s*p*.62-.07
+   v.rotation.x=mode==='work'?-.81+Math.sin(t*7+s)*.48:salute?-.46:speaking&&i===0?-.18-gesture:-s*p*.62-.07
    v.rotation.z=salute?-1.755:s*.068
    elbows[i].rotation.order='ZXY'
    elbows[i].rotation.z=salute?-2.16:0
-   elbows[i].rotation.x=salute?-.06:mode==='work'?-.55:moving?-.23:-.09
+   elbows[i].rotation.x=salute?-.06:mode==='work'?-.55:speaking&&i===0?-.24-gesture:moving?-.23:-.09
   })
  }
  return {root,pose,rank,destroy:()=>discard(root)}

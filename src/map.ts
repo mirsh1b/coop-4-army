@@ -1,3 +1,6 @@
+import {ENTRANCE,INTERIOR_LAYOUT,WORLD_BOUNDS} from './interior-layout.ts'
+import {furnitureFootprints} from './furniture-layout.ts'
+import {WAYPOST_WIDTH,yardPosts} from './courtyard-layout.ts'
 export type Point = { x: number, z: number }
 export type Rect = { x: number, z: number, w: number, d: number, gate?: number }
 export const pt = (x:number,z:number):Point => ({x,z})
@@ -26,6 +29,16 @@ export function local(b:Block,x:number,z:number):Point {
  return pt(b[2]+Math.cos(a)*x+Math.sin(a)*z,b[3]+Math.cos(a)*z-Math.sin(a)*x)
 }
 export const front=(b:Block,offset=1.6)=>local(b,0,b[5]/2+offset)
+export function roomLocal(b:Block,p:Point):Point{
+ const a=b[6]*Math.PI/2,dx=p.x-b[2],dz=p.z-b[3]
+ return pt(Math.cos(a)*dx-Math.sin(a)*dz,Math.sin(a)*dx+Math.cos(a)*dz)
+}
+export function roomAt(p:Point,inset=0){
+ return buildings.find(b=>{
+  const a=roomLocal(b,p)
+  return Math.abs(a.x)<b[4]/2-inset&&Math.abs(a.z)<b[5]/2-inset
+ })
+}
 export const [hq,beds,food,store,club,wc,med,gate,garage,bath,heat,estate]=buildings
 export const places:Record<string,Point & {name:string}>= {}
 function site(id:string,name:string,p:Point){places[id]={...p,name}}
@@ -54,6 +67,10 @@ site('bin','Мусорные баки',pt(14,6))
 site('statue','Доска почёта',pt(-6,-18))
 site('barrier','Шлагбаум',pt(0,34))
 site('post','Трибуна',pt(0,-19))
+for(const b of buildings){
+ const [id,name,x,z]=INTERIOR_LAYOUT[b[0]].anchor
+ site(id,name,local(b,x,z))
+}
 export const extras=['post','yard','flag','bench','sport','drill','forest','water','truck','statue']
 export const spawn=pt(0,31)
 export const lights=[[-8,24],[8,24],[-8,8],[8,8],[-8,-7],[8,-7],[-14,-21],[14,-21],[-34,-3],[34,-3]]
@@ -70,24 +87,13 @@ for(const b of buildings){
  collider(b,0,-d/2,w,.3)
  for(const s of [-1,1]){
   collider(b,s*w/2,0,.32,d)
-  collider(b,s*(w+2.6)/4,d/2,(w-2.6)/2,.32)
+  collider(b,s*(w+ENTRANCE.width)/4,d/2,(w-ENTRANCE.width)/2,ENTRANCE.wall)
  }
- if(r>1)collider(b,0,d/2,2.6,.24,r)
- if(b===wc){
-  for(const s of [-1,1])collider(b,s*1.65,-2.45,.12,3)
-  for(const x of [-3.3,0,3.3])collider(b,x,-3,.85,1.2)
-  collider(b,-3,3.45,3,.8)
- }else if(b===beds){
-  for(const s of [-1,1])for(const x of [-6.4,-4.3,-2.2,2.2,4.3,6.4])collider(b,x,s*3.35,1.1,2.3)
- }else if(b===food){
-  collider(b,0,-3.1,6,1.2)
-  for(const x of [-4.5,4.5])collider(b,x,.9,2,4)
- }else if(b===store||b===med||b===hq||b===club||b===estate||b===gate){
-  collider(b,0,-d/2+1.9,Math.min(5,w-4),1.25)
-  for(const s of [-1,1]) collider(b,s*(w/2-.85),0,1.3,d-1.6)
- }
+ if(r>1)collider(b,0,d/2,ENTRANCE.width,.24,r)
+ for(const part of furnitureFootprints(b))collider(b,part.x,part.z,part.w,part.d)
 }
 for(const [x,z] of [...trees,...lights]) obstacle(x,z,.44,.44)
+for(const p of yardPosts)obstacle(p.x,p.z,WAYPOST_WIDTH,WAYPOST_WIDTH)
 for(const [x,z] of posters)obstacle(x,z,2.4,.75)
 obstacle(6,-11,2.7,2.7)
 obstacle(-13,24.5,2.8,5.8)
@@ -99,9 +105,10 @@ obstacle(39,32,3,3)
 obstacle(-40,7,6,.45)
 obstacle(0,36,14,.2)
 
-const margin=.34
-export function blocked(p:Point,rank=10,r=margin){
- if(Math.abs(p.x)>48-r||p.z< -40+r||p.z>38-r)return true
+export const WALK_RADIUS=.34
+export function blocked(p:Point,rank=10,r=WALK_RADIUS){
+ if(!Number.isFinite(p.x)||!Number.isFinite(p.z))return true
+ if(p.x<WORLD_BOUNDS.left+r||p.x>WORLD_BOUNDS.right-r||p.z<WORLD_BOUNDS.north+r||p.z>WORLD_BOUNDS.south-r)return true
  for(const o of obstacles){
   if(o.gate!==undefined && rank>=o.gate) continue
   if(Math.abs(p.x-o.x)<o.w*.5+r && Math.abs(p.z-o.z)<o.d*.5+r)return true

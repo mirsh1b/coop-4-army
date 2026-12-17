@@ -1,11 +1,13 @@
 import {catalog,credit,reportId,newService,patrolRoute,qualified,type Service} from './service.ts'
 import {ranks,people,chapters,decrees,type Task} from './content.ts'
 import {incidents} from './jokes.ts'
-import {dist,places,pt,route,clamp,clock,type Point} from './map.ts'
+import {dist,places,pt,route,clamp,clock,line,type Point} from './map.ts'
+import {rankRoutine,routinePhaseLabel,type RoutinePlan} from './rank-routine.ts'
+import {errandWindow,planRankErrand,rankErrandStops,settleRankErrand,type ErrandChoice,type RankErrandState} from './rank-errands.ts'
 
 export type Soldier=Point & {
  rank:number, job:string, site:string, home:Point, path:Point[], yaw:number, wait:number, move:boolean,
- mode:'idle'|'walk'|'work'|'follow'|'post'|'salute', loyal:boolean, sacked:boolean, quotes:number, trust:number
+ mode:'idle'|'walk'|'routine'|'work'|'follow'|'post'|'salute', loyal:boolean, sacked:boolean, quotes:number, trust:number
 }
 export type Mission={
  name:string, site:string, crew:number[], career:boolean, text:string, elapsed:number,
@@ -15,11 +17,12 @@ export type State={
  service:Service,version:number,rank:number,step:number, minutes:number,day:number, soldiers:Soldier[],
  rep:number,anger:number,discipline:number, xp:number, rub:number, issued:number, items:string[], medals:string[],
  jobs:Mission[], stance:'regular'|'bonus'|'harsh', log:string[], decree:number, food:number, energy:number, clean:number, cat:number, event:number, news:string,
- fired:number[], completed:string[], serial:number
+ fired:number[], completed:string[], serial:number, rankErrand?:RankErrandState
 }
 export type Action=
  | {type:'drill',id:number,rank:number,token:number}
  | {type:'report',id:number,choice:number,rank:number}
+ | {type:'routine',window:number,choice:ErrandChoice}
  | {type:'patrol',rank:number}
  | {type:'visit',rank:number,key:string}
  | {type:'certify',rank:number}
@@ -97,11 +100,18 @@ function advance(s:State,style=0){
   if(s.rank===8)add(s,'Пропуск в штаб')
   if(s.rank===10){add(s,'Золотой ёршик');award(s,'Дослужился')}
  }
- const next=cur(s)
- if(next?.kind==='talk'){
-  const n=s.soldiers[Number(next.target)]
-  walk(n,n.home);n.wait=8
- }
+ recallTaskNpc(s)
+}
+
+function recallTaskNpc(s:State){
+ const t=cur(s)
+ if(t?.kind!=='talk')return
+ const id=Number(t.target)
+ const n=s.soldiers[id]
+ // An accepted room order owns its participants until it finishes.
+ if(jobFor(s,id))return
+ walk(n,n.home)
+ n.wait=0
 }
 
 function walk(n:Soldier,p:Point){
@@ -152,6 +162,11 @@ export function apply(s:State,a:Action,issuer=0):boolean {
  const t=cur(s)
  if('seq' in a && a.seq!==s.serial)return false
  switch(a.type){
+ case 'routine':{
+  const result=settleRankErrand(s,a.window,a.choice)
+  if(!result)return false
+  record(s,result)
+  return true}
  case 'report':{
   if(a.rank!==s.rank||a.id<0||reportId(s)!==a.id||![0,1,2].includes(a.choice))return false
   s.service.resolved=Math.floor(s.service.time/53)
@@ -179,7 +194,7 @@ export function apply(s:State,a:Action,issuer=0):boolean {
  case 'certify':
   if(a.rank!==s.rank||t?.kind!=='duty'||!qualified(s))return false
   s.service.certified=true;record(s,'Аттестация пройдена')
-  if(cur(s)?.kind==='talk'){const n=s.soldiers[Number(cur(s).target)];walk(n,n.home)}
+  recallTaskNpc(s)
   return true
  case 'advance':
   if(!t||t.kind==='duty'||t.kind==='order'||t.kind==='replace'||(a.style!==undefined&&![0,1,2].includes(a.style)))return false
@@ -275,40 +290,59 @@ function complete(s:State,j:Mission){
  else{ credit(s,11);s.rub+=3;s.decree++;if(s.decree===5)award(s,'Издатель указов') }
  record(s,j.text)
 }
-export function shift(minutes:number){
- return minutes<360||minutes>=1320?'Отбой':minutes<420?'Подъём':minutes<480?'Зарядка':minutes<540?'Завтрак':
- minutes<600?'Построение':minutes<780?'Занятия':minutes<840?'Обед':minutes<1020?'Наряд':minutes<1140?'Отдых':minutes<1200?'Ужин':'Поверка'
+export function shift(minutes:number){return routinePhaseLabel(minutes)}
+
+// The global path finder also serves scripted events. Ambient walking must
+// not use a shortcut through a building the resident can't access.
+function routinePath(n:Soldier,to:Point){
+ const points=route(n,to)
+ if(!points.length||dist(points[points.length-1],to)>.65)return []
+ let from:Point=n
+ for(const point of points){
+  if(!line(from,point,Math.max(1,n.rank),.23))return []
+  from=point
+ }
+ return points
 }
-function routine(s:State,n:Soldier,i:number){
- if(i===9)return places[['tree','food','bench','post'][Math.floor(s.minutes/40)%4]]
- if(!n.rank||s.rank===1&&i===0||n.loyal||i===6&&!n.sacked)return n.home
- const time=shift(s.minutes)
- if(['Завтрак','Обед','Ужин'].includes(time))return formation(places.food,i%12,12)
- if(['Зарядка','Поверка','Построение'].includes(time))return formation(places.yard,i,19)
- if(time==='Отбой')return pt(-25+(i%5-2)*1.5,-13+Math.floor(i/5)*.8)
- return n.home
-}
-export function tick(s:State,dt:number,player:Point,held=-1,onDuty=true){
+
+export function tick(s:State,dt:number,player:Point,held=-1,onDuty=true,routineHold?:ReadonlySet<number>){
  if(onDuty)s.service.time+=dt
  s.minutes+=dt*1.12
  if(s.minutes>=1440){s.day++;s.minutes-=1440}
  s.food=Math.max(0,s.food-dt*.077);s.energy=Math.max(0,s.energy-dt*.06);s.clean=Math.max(0,s.clean-dt*.045)
  const event=Math.floor((s.minutes+1440*s.day)/82)
  if(event!==s.event){s.event=event;s.news=notices[event%notices.length]}
- const focus=cur(s)?.kind==='talk'?cur(s).target:-1
+ const task=cur(s),focus=task?.kind==='talk'?Number(task.target):-1
+ let errands:Map<number,RoutinePlan>|undefined
+ if(errandWindow(s)){
+  const hold=new Set(routineHold)
+  if(held>=0)hold.add(held)
+  if(focus>=0)hold.add(focus)
+  planRankErrand(s,hold)
+  const stops=rankErrandStops(s,hold)
+  if(stops)errands=new Map(stops)
+ }
  for(const [i,n] of s.soldiers.entries()){
   const job=jobFor(s,i)
   n.move=false
   if(i===held&&!job){n.yaw=Math.atan2(player.x-n.x,player.z-n.z);continue}
+  if(!job&&routineHold?.has(i))continue
   n.wait-=dt
   if(!job&&n.mode==='follow'&&n.wait<0){
    const f=pt(player.x+((i%3)-1)*1.25,player.z+1.5)
    n.path=dist(f,n)>1.1?route(n,f):[]
    n.wait=.7
   }
+  if(!job&&n.mode==='routine'&&n.path.length&&n.wait<=0){
+   const next=errands?.get(i)||rankRoutine(s,n,i)
+   // Only ambient paths can be redirected at a phase boundary. Explicit
+   // campaign or player routes keep their normal ownership.
+   if(dist(n.path[n.path.length-1],next.point)>.8)n.path=routinePath(n,next.point)
+   n.wait=n.path.length?2:5+i%4
+  }
   if(n.path.length){
    const p=n.path[0],d=dist(n,p)
-   const speed=job?4.3+n.rank*.1+(n.loyal?1:0)+s.discipline*.009+fear(s)*.005:n.mode==='follow'?5:i===focus?3.5:1.55
+   const speed=job?4.3+n.rank*.1+(n.loyal?1:0)+s.discipline*.009+fear(s)*.005:n.mode==='follow'?5:i===focus?3.5:2.1+n.rank*.058
    const m=Math.min(1,dt*speed/(d||1))
    if(d>.03)n.yaw=Math.atan2(p.x-n.x,p.z-n.z)
    n.x+=(p.x-n.x)*m;n.z+=(p.z-n.z)*m;n.move=true
@@ -318,14 +352,25 @@ export function tick(s:State,dt:number,player:Point,held=-1,onDuty=true){
   if(job){n.mode=job.phase==='work'?'work':'salute';continue}
   if(n.mode==='post'||n.mode==='follow')continue
   if(n.mode==='salute'&&n.wait>0)continue
-  if(n.mode==='walk'||n.mode==='salute'){n.mode='idle';n.wait=2+i%4}
-  if(dist(n,player)<3.8){n.yaw=Math.atan2(player.x-n.x,player.z-n.z);continue}
-  const dest=i===focus?n.home:routine(s,n,i)
-  if(dist(n,dest)>2.5){walk(n,dest);n.wait=4}
-  else if(n.wait<=0&&i!==focus){
-   n.wait=4+(i%5)
-   const a=s.minutes*.12+i*2.7
-   walk(n,pt(dest.x+1.3*Math.cos(a),dest.z+Math.sin(a)))
+  if(n.mode==='walk'||n.mode==='routine'||n.mode==='salute')n.mode='idle'
+  if(i===focus){
+   if(dist(n,n.home)>1.4&&n.wait<=0){walk(n,n.home);n.wait=3}
+   else if(dist(n,player)<3.8)n.yaw=Math.atan2(player.x-n.x,player.z-n.z)
+   continue
+  }
+  if(n.wait>0){
+   if(n.mode==='idle'&&dist(n,player)<2.4)n.yaw=Math.atan2(player.x-n.x,player.z-n.z)
+   continue
+  }
+  const plan=errands?.get(i)||rankRoutine(s,n,i)
+  if(dist(n,plan.point)>.8){
+   n.path=routinePath(n,plan.point)
+   n.mode=n.path.length?'routine':'idle'
+   n.wait=n.path.length?2:5+i%4
+  }else{
+   n.mode=plan.pose
+   if(dist(n,plan.facing)>.06)n.yaw=Math.atan2(plan.facing.x-n.x,plan.facing.z-n.z)
+   n.wait=2+i%5*.25
   }
  }
  for(const j of [...s.jobs]){

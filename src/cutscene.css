@@ -1,0 +1,35 @@
+#cutscene{
+ position:fixed;inset:0;z-index:91;pointer-events:none;color:#fff4d9;
+ background:linear-gradient(to bottom,#0b0c08f2 0%,#0b0c08c4 13%,transparent 35%,transparent 53%,#090a07e6 83%,#090a07fa 100%);
+}
+.cutscene-underlay{visibility:hidden!important}
+.cutscene-content{display:flex;flex-direction:column;justify-content:space-between;height:100%;padding:clamp(12px,3.8vh,40px) max(20px,7vw);overflow:auto;overscroll-behavior:contain;scroll-behavior:auto;scroll-padding-block:.65rem;pointer-events:auto}
+.cutscene-slate{flex:none;align-self:flex-start;border-left:3px solid #eeae52;padding-left:clamp(10px,2vw,24px);text-shadow:0 2px 6px #000b}
+#cutscene .cutscene-kicker{display:block;color:#ffcb78;font-size:.81rem;letter-spacing:.13em;margin:0 0 .22rem;font-weight:bold}
+#cutscene h2{color:#fff4d3;font-size:clamp(1.6rem,4vw,3rem);margin:.1rem 0 .25rem}
+#cutscene h2:focus{outline:none}
+#cutscene .cutscene-location{margin:0;color:#ffe4b2;font-size:1rem}
+.cutscene-bottom{flex:none;align-self:stretch;width:min(100%,52rem);margin:6vh auto 0}
+#cutscene .cutscene-caption{
+ padding:.6rem .9rem;background:#1a1b13f7;border-left:3px solid #ffc96a;margin:.35rem 0 .65rem;
+ font-size:clamp(1.06rem,2.1vw,1.43rem);line-height:1.28;overflow-wrap:anywhere;user-select:text;
+}
+#cutscene .cutscene-caption:focus-visible{outline:2px solid #fff3d4;outline-offset:3px}
+.cutscene-caption b{display:block;font:700 .9rem/1.35 var(--body);color:#ffd58c;margin-bottom:.3rem}
+#cutscene .cutscene-status,#cutscene .cutscene-instruction{margin:.16rem 0;font-size:clamp(.9rem,1.5vw,1.05rem);line-height:1.25;color:#ffe5ba}
+#cutscene h3{margin:.6rem 0 .45rem;font-size:clamp(1.12rem,2vw,1.5rem)}
+.cutscene-actions{display:flex;align-items:flex-start;gap:.45rem;flex-wrap:wrap;margin:.45rem 0 .35rem}
+#cutscene button{font:700 .97rem/1.15 var(--body);min-height:42px;text-transform:none;text-align:left}
+#cutscene button:focus-visible{outline:2px solid #fff3d4;outline-offset:3px}
+#cutscene .cutscene-primary{background:#ffcf77;color:#2d230e}
+#cutscene .cutscene-primary:hover{background:#ffe5a7}
+#cutscene .cutscene-skip{color:#fff3d3;background:#24251b;border:1px solid #c9944b}
+#cutscene .cutscene-skip:hover{background:#453927}
+#cutscene .cutscene-audio{color:#fff3d3;background:#24251b;border:1px solid #827350}
+#cutscene .cutscene-audio:hover{background:#3a3123}
+#cutscene .cutscene-sr{position:absolute;width:1px;height:1px;overflow:hidden;padding:0;white-space:nowrap;clip-path:inset(50%)}
+@media (max-height:475px){
+ .cutscene-content{padding-top:.6rem;padding-bottom:.6rem}
+ .cutscene-bottom{margin-top:1rem}
+}
+@media (prefers-reduced-motion:reduce){#cutscene button{transition:none}}

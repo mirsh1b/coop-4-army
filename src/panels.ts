@@ -3,6 +3,8 @@ import {chapters,ranks,people,decrees} from './content.ts'
 import {rankName,cur,currentJob,under,free,availableSlots,jobFor,fear,candidates,manager,type State} from './sim.ts'
 import {places} from './map.ts'
 import {goalCard} from './goal.ts'
+import {rankLifeCard,rankProgressCard} from './rank-life-ui.ts'
+import {rankRemark} from './rank-flavour.ts'
 
 export function sheet(title:string,html:string,wide=false,tag='В/Ч 404   //   Для служебного пользования'){
  return `<div class="shade"><section class="sheet ${wide?'wide':''}">
@@ -13,16 +15,20 @@ export function sheet(title:string,html:string,wide=false,tag='В/Ч 404   //   
 export function promotion(s:State){
  return sheet('Приказ № '+String(s.rank*43).padStart(3,'0'),`<div class="promote"><div class="stamp">УТВЕРЖДЕНО</div>
   ${rankCard(s.rank)}
+  ${rankProgressCard(s,s.rank)}
   <div class="unlock">★ &nbsp; ${s.rank===10?'ВЫ ПРИНЯЛИ КОМАНДОВАНИЕ ЧАСТЬЮ':'ПРИСВОЕНО ОЧЕРЕДНОЕ ЗВАНИЕ'}</div>
   ${btn('close','Так точно!','check','cta')}</div>`,false,'НАРОДНЫЙ КОМИССАРИАТ   /   ОТДЕЛ КАДРОВ')
 }
 const meter=(name:string,val:number)=>`<div class="meter"><b>${name}</b><progress value="${val}" max="100"></progress>${Math.round(val)}%</div>`
 export function dossier(s:State,index:number){
  const allies=s.soldiers.map((n,i)=>n.loyal?people[i].name:'').filter(Boolean)
+ const remark=rankRemark(s,index)
  return sheet('Личное дело',`
   <div class="split"><div>${rankCard(index)}
   <div class="pips">${ranks.map((a,i)=>`<button title="${a.title}" class="${i+1===index?'selected':i+1<=s.rank?'earned':''}" data-a="rank-${i+1}">${i+1}</button>`).join('')}</div>
-  <p class="fine">Выбери звание, чтобы посмотреть форму и права.</p></div>
+  <p class="fine">Выбери звание, чтобы посмотреть форму и права.</p>${rankProgressCard(s,index)}
+  ${remark?`<details class="rankRemark"><summary>Приписка сослуживцев</summary>
+   <p><b>${esc(remark.speaker)}:</b> «${esc(remark.text)}»</p></details>`:''}</div>
   <div><h3>Характеристика</h3>${meter('Злоба',fear(s))}${meter('Уважение',s.rep)}${meter('Дисциплина',s.discipline)}${meter('Сытость',s.food)}${meter('Бодрость',s.energy)}${meter('Чистота',s.clean)}
   <p>Приказов отдано <b>${s.issued}</b> • Снято с постов <b>${s.fired.length}</b></p>
   <p>Люди на местах — ${allies.join(', ')||'ещё нет. Даже прочерк здесь по знакомству.'}</p><h3>Награды</h3>
@@ -39,13 +45,13 @@ export function phase(s:State,i:number){
  return !j?'Исполнено':j.phase==='march'?'В пути • На месте '+j.crew.filter(id=>!s.soldiers[id].path.length).length+' / '+j.crew.length:
  'Выполняют • '+Math.ceil(j.duration-j.elapsed)+' с'
 }
-export function journal(s:State){
+export function journal(s:State,sharedErrands=false,declinedWindow?:number){
  const chapter=chapters[s.rank-1]
  return sheet('Журнал службы',`${goalCard(s)}<div class="split"><div><h3>${chapter.name}</h3>
  ${chapter.tasks.map((t,i)=>`<div class="objective ${s.step===i?'today':''}">${i<s.step?'✓':i===s.step?'◆':'○'} &nbsp; ${i>s.step?'Далее по приказу':i===s.step?cur(s).title:t.title}</div>`).join('')}
  ${s.rank===10?'<p>Часть под твоим началом. Открывай Q, чтобы отдавать приказы. Теперь весь бардак приходит к тебе на подпись.</p>':''}
  <div class="actions">${btn('map',cur(s)?'Показать цель на карте • M':'Карта • M','mark')}${s.rank>1?btn('orders','Приказы','paper'):''}</div>${btn('watch','Смена • V','time','quiet')}${listJobs(s)}</div>
- <div><h3>Сводка</h3>${s.log.map(r=>'<p class="entry">'+esc(r)+'</p>').join('')||'Здесь появятся записи по мере службы. У тишины пока нет входящего номера.'}</div></div>`,true)
+ <div>${rankLifeCard(s,sharedErrands,declinedWindow)}<h3>Сводка</h3>${s.log.map(r=>'<p class="entry">'+esc(r)+'</p>').join('')||'Здесь появятся записи по мере службы. У тишины пока нет входящего номера.'}</div></div>`,true)
 }
 export function commandPanel(s:State,tab:string,selected:number[],side:number,focused:number){
  const t=cur(s),busy=currentJob(s),main=tab==='career',firing=main&&t?.kind==='replace'

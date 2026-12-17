@@ -52,3 +52,27 @@ test('chart shows distinct shape and text markers and omits the goal marker on f
  assert(calls.some(([type,t])=>type==='fillText'&&t==='ВЫ ЗДЕСЬ'))
  assert(!calls.some(([type,t])=>type==='fillText'&&t==='ТЕКУЩАЯ ЦЕЛЬ'))
 })
+
+test('charts keep the building label but hide occupancy and goals inside rank-locked rooms',()=>{
+ const s=initial(), calls=[]
+ const g=new Proxy({},{
+  get:(o,k)=>k in o?o[k]:(...args)=>{calls.push([k,...args])}
+ })
+ const canvas={width:1100,height:850,getContext:()=>g}
+ const hidden={x:0,z:-30}
+ s.soldiers[0]={...s.soldiers[0],...hidden}
+ const p={...spawn,yaw:0}
+ const guests=[{name:'Напарник',avatar:{...hidden,slot:1}}]
+ for(const big of [false,true]){
+  calls.length=0
+  mapDraw(canvas,s,p,guests,big,hidden)
+  assert(!calls.some(([type,x,z])=>type==='arc'&&x===hidden.x&&z===hidden.z))
+  assert(!calls.some(([type,x,z,w,d])=>type==='strokeRect'&&x===-2.6&&z===-2.6&&w===5.2&&d===5.2))
+  if(big)assert(calls.some(([type,text])=>type==='fillText'&&text==='ШТАБ'))
+ }
+ s.rank=8
+ calls.length=0
+ mapDraw(canvas,s,p,guests,true,hidden)
+ assert(calls.some(([type,x,z])=>type==='arc'&&x===hidden.x&&z===hidden.z))
+ assert(calls.some(([type,x,z,w,d])=>type==='strokeRect'&&x===-2.6&&z===-2.6&&w===5.2&&d===5.2))
+})

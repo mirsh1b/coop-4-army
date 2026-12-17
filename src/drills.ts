@@ -7,10 +7,16 @@ import {people,ranks} from './content.ts'
 import {sheet} from './panels.ts'
 import {incidents} from './jokes.ts'
 
+export function dutyClockLabel(s:State,locallyIdle=false){
+ if(s.rank===10)return 'Свободная служба'
+ if(s.service.certified)return 'Смена сдана'
+ const left=remaining(s)
+ return left?'Активная служба · осталось '+timeText(left)+(locallyIdle?' · ждёт действий':''):'Активное время отслужено'
+}
+
 export function watch(s:State){
  const k=s.rank-1,w=s.service,required=courses[k]
  const ready=currentGoal(s).canSubmit
- const label=s.rank===10?'Свободная служба':w.certified?'Смена сдана':'Осталось • '+timeText(remaining(s))
  const activity=(id:number)=>{
   const need=quota(s.rank,id),num=w.wins[id],main=required.includes(id)&&s.rank<10
   const done=main&&num>=need
@@ -18,13 +24,14 @@ export function watch(s:State){
   <span>${id===1&&w.patrol.length?'Пункт • '+places[w.patrol[0]].name:activities[id][1]}</span>
   <strong>${done?'✓ ':''}${num}${main?' / '+need:' зач.'}</strong></button>`
  }
- return sheet(duties[k],`${goalCard(s)}<div class="dutybar"><strong id="until">${label}</strong></div>
+ return sheet(duties[k],`${goalCard(s)}<div class="dutybar"><strong id="until">${dutyClockLabel(s)}</strong></div>
+ ${s.rank<10?'<p class="fine">Счётчик общий: достаточно, чтобы один из вас двигался или выполнял задание. Если оба бездействуют дольше 30 секунд, отсчёт останавливается, хотя часы части идут. Чтобы продолжить, сделайте шаг или начните занятие.</p>':''}
  <div class="courseGrid">${required.map(activity).join('')}</div>
  <div class="actions">
  ${btn('certify','Сдать смену','check','cta').replace('<button','<button id="submitDuty" '+(ready?'':'hidden disabled'))}
  ${btn('close','В часть','back')}${btn('journal','Журнал • J','paper','quiet')}${s.rank>1?btn('orders','Приказы','paper','quiet'):''}
  </div>
- <div class="fine">${minutes[k]?minutes[k]+' мин активной службы. Учитываются передвижение, дела в части и занятия. При бездействии дольше 30 с отсчёт останавливается. В коопе зачёты общие.':'Вся программа пройдена.'} За зачёты выдаются рубли.</div>
+ <div class="fine">${minutes[k]?minutes[k]+' мин активной службы для этого звания. Зачёты общие: можно разделить занятия между собой.':'Вся программа пройдена.'} За зачёты выдаются рубли.</div>
  ${s.rank>1?'<details><summary>Предыдущие занятия</summary><div class="courseGrid">'+catalog(s.rank).filter(id=>!required.includes(id)).map(activity).join('')+'</div></details>':''}`,true,'В/Ч 404   /   ПРОГРАММА СМЕНЫ   /   '+ranks[k].title)
 }
 const random=(n:number)=>Math.floor(Math.random()*n)
